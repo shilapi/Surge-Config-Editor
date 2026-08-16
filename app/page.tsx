@@ -2,12 +2,9 @@
 "use client";
 
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ConfigDocument, ConfigLine, ConfigSection, isCommentLine, parseConfig, serializeConfig } from "./config";
 
 type Language = "zh" | "en";
-type LineKind = "entry" | "comment" | "blank" | "raw";
-type ConfigLine = { kind: LineKind; raw: string; key?: string; value?: string };
-type ConfigSection = { name: string; lines: ConfigLine[] };
-type ConfigDocument = { sections: ConfigSection[]; sourceName: string };
 type ParamKind = "input" | "textarea" | "toggle" | "select";
 type ParamSpec = { key: string; zh: string; en: string; kind?: ParamKind; options?: string[] };
 type ProxyDraft = { method: string; positional: string[]; extras: string[]; options: Record<string, string[]> };
@@ -140,37 +137,6 @@ function policyTargets(config: ConfigDocument, excludeGroupName?: string) {
     return [];
   });
   return Array.from(new Set(BUILTIN_POLICY_TARGETS.concat(names)));
-}
-
-function isCommentLine(value: string) {
-  return /^\s*(?:#|;|\/\/)/.test(value);
-}
-
-function parseConfig(text: string, sourceName = "surge-baseline.conf"): ConfigDocument {
-  const sections: ConfigSection[] = [];
-  let active: ConfigSection = { name: "General", lines: [] };
-  sections.push(active);
-  text.replace(/\r\n?/g, "\n").split("\n").forEach((rawLine) => {
-    const sectionMatch = rawLine.match(/^\s*\[([^\]]+)\]\s*$/);
-    if (sectionMatch) {
-      if (sections.length === 1 && active.name === "General" && active.lines.length === 0) active.name = sectionMatch[1].trim();
-      else { active = { name: sectionMatch[1].trim(), lines: [] }; sections.push(active); }
-      return;
-    }
-    if (!rawLine.trim()) { active.lines.push({ kind: "blank", raw: rawLine }); return; }
-    if (isCommentLine(rawLine)) { active.lines.push({ kind: "comment", raw: rawLine }); return; }
-    const entryMatch = rawLine.match(/^\s*([^=]+?)\s*=\s*(.*)$/);
-    if (entryMatch) { active.lines.push({ kind: "entry", raw: rawLine, key: entryMatch[1].trim(), value: entryMatch[2].trim() }); return; }
-    active.lines.push({ kind: "raw", raw: rawLine });
-  });
-  return { sections, sourceName };
-}
-
-function serializeConfig(config: ConfigDocument) {
-  return config.sections.map((section) => {
-    const body = section.lines.map((line) => line.kind === "entry" ? String(line.key || "") + " = " + (line.value || "") : line.raw).join("\n");
-    return "[" + section.name + "]\n" + body;
-  }).join("\n\n").replace(/\s+$/, "") + "\n";
 }
 
 function tokenize(value: string) {
@@ -307,7 +273,7 @@ export default function Home() {
     const name = window.prompt(text("输入新的 Surge 区块名称", "Enter a new Surge section name"));
     if (!name?.trim() || config.sections.some((section) => section.name === name.trim())) return;
     const nextName = name.trim();
-    setConfig((current) => ({ ...current, sections: [...current.sections, { name: nextName, lines: [{ kind: "comment", raw: "# Added by Surge Studio" }] }] }));
+    setConfig((current) => ({ ...current, sections: [...current.sections, { name: nextName, lines: [] }] }));
     setActiveSection(nextName);
   }
   function loadBase() { setConfig(parseConfig(DEFAULT_CONFIG)); setActiveSection("General"); setNotice(text("已载入安全的基础配置，不含个人节点凭据", "Safe starter config loaded without personal credentials")); }
@@ -331,7 +297,7 @@ export default function Home() {
 
   function renderToggle(value: string, onChange: (next: string) => void, label: string) {
     const enabled = parseBoolean(value);
-    return <button className={"toggle " + (enabled ? "on" : "")} onClick={() => onChange(enabled ? "false" : "true")} aria-label={label + ": " + value}><span>{enabled ? text("是", "Yes") : text("否", "No")}</span></button>;
+    return <button className={"toggle " + (enabled ? "on" : "")} onClick={() => onChange(enabled ? "false" : "true")} aria-label={label + ": " + value}><span className="toggle-value">{enabled ? text("是", "Yes") : text("否", "No")}</span><span className="toggle-switch" aria-hidden="true"><i /></span></button>;
   }
   function renderParamControl(spec: ParamSpec, value: string, onChange: (next: string) => void, label: string) {
     if (spec.kind === "toggle" || isBoolean(value)) return renderToggle(value || "false", onChange, label);

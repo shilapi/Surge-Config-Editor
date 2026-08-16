@@ -283,7 +283,7 @@ kbd { border: 0; border-radius: 4px; padding: 2px 4px; color: var(--text-tertiar
   font-size: 11px;
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
-.field-control select, .structured-param select { appearance: auto; padding-inline: 9px 30px; text-align: left; text-align-last: left; }
+.field-control select, .structured-param select { padding-inline: 9px 32px; text-align: left; text-align-last: left; }
 .field-control textarea, .structured-param textarea { resize: vertical; line-height: 1.5; }
 .field-control input:focus, .field-control textarea:focus, .field-control select:focus, .structured-param input:focus, .structured-param textarea:focus, .structured-param select:focus {
   border-color: var(--accent);
@@ -305,6 +305,10 @@ kbd { border: 0; border-radius: 4px; padding: 2px 4px; color: var(--text-tertiar
 .field-name-input:hover, .field-name-input:focus { border-color: var(--divider); background: var(--surface-secondary); }
 
 .toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
   min-height: 37px;
   border: .5px solid var(--divider);
@@ -318,8 +322,12 @@ kbd { border: 0; border-radius: 4px; padding: 2px 4px; color: var(--text-tertiar
   transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 .toggle:hover, .toggle:focus-visible { border-color: var(--accent); background: var(--surface); }
-.toggle span { display: block; width: auto; height: auto; border-radius: 0; background: transparent; box-shadow: none; }
+.toggle-value { min-width: 2em; }
+.toggle-switch { display: block; flex: 0 0 auto; width: 36px; height: 20px; border-radius: 999px; padding: 2px; background: var(--divider); transition: background-color 160ms ease; }
+.toggle-switch i { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .24); transition: transform 180ms ease; }
 .toggle.on { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); }
+.toggle.on .toggle-switch { background: var(--accent); }
+.toggle.on .toggle-switch i { transform: translateX(16px); }
 
 .structured-row {
   position: relative;
@@ -347,13 +355,13 @@ kbd { border: 0; border-radius: 4px; padding: 2px 4px; color: var(--text-tertiar
   font-size: 15px;
   font-weight: 600;
 }
-.structured-name select { padding: 8px 30px 8px 8px; text-align: left; text-align-last: left; }
+.structured-name select { width: calc(100% + 4px); margin-inline-start: -4px; padding: 8px 32px 8px 12px; text-align: left; text-align-last: left; }
 .structured-name input:hover, .structured-name input:focus, .structured-name select:hover, .structured-name select:focus { border-color: var(--divider); background: var(--surface-secondary); }
 .structured-name small { display: block; padding: 5px 8px 0; color: var(--text-tertiary); letter-spacing: 0; font-weight: 400; }
-.structured-body { min-width: 0; }
+.structured-body { min-width: 0; margin-top: 4px; }
 .method-line { gap: 9px; padding-bottom: 12px; border-bottom: .5px solid var(--divider-soft); }
 .method-line label { color: var(--text-tertiary); font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
-.method-line select { min-width: 130px; border: 0; border-radius: var(--radius-pill); outline: none; padding: 7px 30px 7px 11px; color: var(--accent-strong); background: var(--accent-soft); font-size: 11px; font-weight: 600; text-align: left; text-align-last: left; }
+.method-line select { min-width: 130px; border: 0; border-radius: var(--radius-pill); outline: none; padding: 7px 32px 7px 11px; color: var(--accent-strong); background: var(--accent-soft); font-size: 11px; font-weight: 600; text-align: left; text-align-last: left; }
 .method-line strong { color: var(--accent-strong); font-size: 12px; }
 .param-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 14px; }
 .structured-param { min-width: 0; }
@@ -374,9 +382,18 @@ kbd { border: 0; border-radius: 4px; padding: 2px 4px; color: var(--text-tertiar
 .member-picker-expand:hover { color: #fff; background: var(--accent); }
 .member-picker-shell.expanded .member-picker-expand { position: static; display: block; transform: none; margin: 9px auto 0; }
 .add-option-row { grid-template-columns: 1fr; min-height: 42px; justify-items: center; border-top: 1px dashed var(--divider); border-bottom: 0; padding: 8px 16px; background: color-mix(in srgb, var(--surface-secondary) 48%, var(--surface)); }
-.row-delete { width: 25px; height: 25px; margin: 0; border-radius: 50%; color: var(--text-tertiary); background: transparent; font-size: 19px; line-height: 1; }
+.row-delete { width: 25px; height: 25px; margin: 4px 0 0; border-radius: 50%; color: var(--text-tertiary); background: transparent; font-size: 19px; line-height: 1; }
 .row-delete:hover { color: var(--coral); background: color-mix(in srgb, var(--coral) 11%, transparent); }
 .field-delete { align-self: center; margin: 0; }
+
+select {
+  appearance: none;
+  padding-inline-end: 32px !important;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-tertiary) 50%), linear-gradient(135deg, var(--text-tertiary) 50%, transparent 50%) !important;
+  background-position: calc(100% - 15px) calc(50% - 1px), calc(100% - 11px) calc(50% - 1px) !important;
+  background-repeat: no-repeat !important;
+  background-size: 4px 4px !important;
+}
 
 .editor-side { display: flex; flex-direction: column; gap: 16px; }
 .side-card {
@@ -486,7 +503,7 @@ kbd { border: 0; border-radius: 4px; padding: 2px 4px; color: var(--text-tertiar
   .structured-name { grid-column: 1 / -1; padding: 0; }
   .structured-name input, .structured-name select { font-size: 15px; }
   .structured-body { grid-column: 1 / -1; padding: 0; }
-  .row-delete { grid-column: 2; grid-row: 1; margin: 0; }
+  .row-delete { grid-column: 2; grid-row: 1; }
   .param-grid { grid-template-columns: 1fr; }
   .structured-extra, .structured-members { grid-column: auto; }
   .content-footer { flex-direction: column; align-items: flex-start; justify-content: center; }
