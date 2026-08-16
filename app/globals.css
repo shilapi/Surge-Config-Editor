@@ -1,6 +1,4 @@
 
-@import "tailwindcss";
-
 :root {
   --page: #ffffff;
   --sidebar: rgba(60, 60, 67, .035);
