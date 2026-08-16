@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseConfig, serializeConfig, stripInlineComment } from "../app/config.ts";
+import { createWorkspaceState, parseWorkspaceState } from "../app/workspace.ts";
 
 test("removes full-line and inline comments without damaging URLs", () => {
   const input = [
@@ -19,4 +20,17 @@ test("removes full-line and inline comments without damaging URLs", () => {
   assert.match(output, /"value \/\/ retained"/);
   assert.doesNotMatch(output, /heading|section note|disabled|\/\/ note|# note/);
   assert.equal(stripInlineComment("url = https://example.com/a#b"), "url = https://example.com/a#b");
+});
+
+test("keeps multiple configurations and restores a valid active selection", () => {
+  const first = parseConfig("[General]\nipv6 = true", "first.conf");
+  const second = parseConfig("[General]\nipv6 = false", "second.conf");
+  const workspace = createWorkspaceState(first);
+  const secondFile = { ...workspace.files[0], id: "second", config: second };
+  const restored = parseWorkspaceState(JSON.stringify({ activeFileId: "second", files: [workspace.files[0], secondFile] }));
+
+  assert.equal(restored?.files.length, 2);
+  assert.equal(restored?.activeFileId, "second");
+  assert.equal(restored?.files[1].config.sourceName, "second.conf");
+  assert.equal(parseWorkspaceState("not-json"), null);
 });

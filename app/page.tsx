@@ -3,6 +3,7 @@
 
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ConfigDocument, ConfigLine, ConfigSection, isCommentLine, parseConfig, serializeConfig } from "./config";
+import { createWorkspaceFile, createWorkspaceState, parseWorkspaceState, WorkspaceState, WORKSPACE_STORAGE_KEY } from "./workspace";
 
 type Language = "zh" | "en";
 type ParamKind = "input" | "textarea" | "toggle" | "select";
@@ -242,8 +243,9 @@ function sectionLabel(name: string, language: Language) { const meta = SECTION_M
 function localized(spec: { zh: string; en: string }, language: Language) { return language === "zh" ? spec.zh : spec.en; }
 export default function Home() {
   const [language, setLanguage] = useState<Language>("zh");
-  const [config, setConfig] = useState<ConfigDocument>(() => parseConfig(DEFAULT_CONFIG));
-  const [activeSection, setActiveSection] = useState("General");
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => createWorkspaceState(parseConfig(DEFAULT_CONFIG)));
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [expandedGroupRows, setExpandedGroupRows] = useState<Record<string, boolean>>({});
@@ -251,12 +253,46 @@ export default function Home() {
 
   useEffect(() => { window.document.documentElement.lang = language === "zh" ? "zh-CN" : "en"; }, [language]);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 3000); return () => window.clearTimeout(timer); }, [notice]);
+  useEffect(() => {
+    const saved = parseWorkspaceState(window.localStorage.getItem(WORKSPACE_STORAGE_KEY));
+    const frame = window.requestAnimationFrame(() => {
+      if (saved) setWorkspace(saved);
+      setWorkspaceReady(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  useEffect(() => {
+    if (!workspaceReady) return;
+    try { window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace)); } catch { /* Keep editing available even when browser storage is full. */ }
+  }, [workspace, workspaceReady]);
   const text = (zh: string, en: string) => language === "zh" ? zh : en;
+  const activeFile = workspace.files.find((file) => file.id === workspace.activeFileId) || workspace.files[0];
+  const config = activeFile.config;
+  const activeSection = activeFile.activeSection;
   const visibleSections = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return config.sections.filter((section) => !normalized || section.name.toLowerCase().includes(normalized) || section.lines.some((line) => (String(line.key || "") + " " + String(line.value || "") + " " + line.raw).toLowerCase().includes(normalized)));
   }, [config, query]);
   const currentSection = config.sections.find((section) => section.name === activeSection) || config.sections[0];
+
+  function setConfig(next: ConfigDocument | ((current: ConfigDocument) => ConfigDocument)) {
+    setWorkspace((current) => ({ ...current, files: current.files.map((file) => file.id !== current.activeFileId ? file : ({ ...file, config: typeof next === "function" ? next(file.config) : next })) }));
+  }
+  function setActiveSection(sectionName: string) {
+    setWorkspace((current) => ({ ...current, files: current.files.map((file) => file.id !== current.activeFileId ? file : ({ ...file, activeSection: sectionName })) }));
+  }
+  function selectWorkspaceFile(fileId: string) {
+    setWorkspace((current) => current.files.some((file) => file.id === fileId) ? { ...current, activeFileId: fileId } : current);
+    setFileMenuOpen(false);
+    setQuery("");
+  }
+  function deleteWorkspaceFile(fileId: string) {
+    setWorkspace((current) => {
+      if (current.files.length === 1) return current;
+      const files = current.files.filter((file) => file.id !== fileId);
+      return { activeFileId: current.activeFileId === fileId ? files[0].id : current.activeFileId, files };
+    });
+  }
 
   function updateLine(sectionName: string, lineIndex: number, patch: Partial<ConfigLine>) {
     setConfig((current) => ({ ...current, sections: current.sections.map((section) => section.name !== sectionName ? section : ({ ...section, lines: section.lines.map((line, index) => index === lineIndex ? { ...line, ...patch } : line) })) }));
@@ -280,7 +316,13 @@ export default function Home() {
   function handleUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
-    file.text().then((contents) => { const parsed = parseConfig(contents, file.name); setConfig(parsed); setActiveSection(parsed.sections[0]?.name || "General"); setNotice(text("已解析 " + file.name + "，内容只在本机浏览器处理", file.name + " parsed locally in your browser")); });
+    file.text().then((contents) => {
+      const parsed = parseConfig(contents, file.name);
+      const nextFile = createWorkspaceFile(parsed);
+      setWorkspace((current) => ({ activeFileId: nextFile.id, files: [...current.files, nextFile] }));
+      setFileMenuOpen(false);
+      setNotice(text("已解析 " + file.name + "，内容只在本机浏览器处理", file.name + " parsed locally in your browser"));
+    });
     event.target.value = "";
   }
   function exportConfig() {
@@ -359,5 +401,5 @@ export default function Home() {
     return <section className="editor-layout"><div className="editor-main"><div className="editor-title-row"><div className="editor-heading"><div><p className="section-overline">{section.name.toUpperCase()}</p><h1>{sectionLabel(section.name, language)}</h1></div></div><div className="editor-title-actions"><span className="item-count">{editableLines.length} {text("项", "items")}</span>{structured && <><button className="row-action" onClick={() => addLine(section.name)} aria-label={text("添加一行", "Add row")}>＋</button><button className="row-action" onClick={() => { const last = editableLines[editableLines.length - 1]; if (last) deleteLine(section.name, last.index); }} aria-label={text("删除最后一行", "Delete last row")}>−</button></>}</div></div><p className="editor-description">{language === "zh" ? (meta?.description || "编辑此区块并保留未识别的 Surge 语法。") : (meta?.descriptionEn || "Edit this section while keeping unrecognized Surge syntax intact.")}</p>{section.name === "Rule" && <div className="callout"><span className="callout-mark">↳</span><span>{text("左侧选择分流方式，右侧编辑该方式的参数；导出时仍会输出标准原始规则行。", "Choose a routing method on the left and edit its parameters; export still uses standard raw rule lines.")}</span></div>}{section.name === "MITM" && <div className="warning-callout"><span className="callout-mark">!</span><span>{text("MITM 涉及证书与 HTTPS 解密，只在明确需要时启用。", "MITM involves certificates and HTTPS decryption; enable it only when needed.")}</span></div>}<div className={"field-list " + (structured ? "structured-list" : "")}>{editableLines.length === 0 && <div className="empty-state"><div className="empty-symbol">∅</div><h3>{text("这个区块还没有可编辑项", "No editable items yet")}</h3></div>}{editableLines.map(({ line, index }) => section.name === "Proxy" ? renderProxyRow(section, line, index) : section.name === "Proxy Group" ? renderGroupRow(section, line, index) : section.name === "Rule" ? renderRuleRow(section, line, index) : renderGenericRow(section, line, index))}{!structured && <div className="field-row raw-row add-option-row"><button className="add-option" onClick={() => addLine(section.name)}>＋ {text("添加选项", "Add option")}</button></div>}</div></div><aside className="editor-side"><div className="side-card raw-preview-card"><div className="side-card-title"><span>{text("配置文件预览", "Config preview")}</span></div><div className="preview-code"><pre>{serializeConfig({ sections: [section], sourceName: "" })}</pre><button className="preview-copy" onClick={copyConfig} aria-label={text("复制配置", "Copy configuration")}><span className="preview-copy-glyph" aria-hidden="true">⧉</span><span className="preview-copy-label">{text("复制", "Copy")}</span></button></div></div></aside></section>;
   }
 
-  return <main className="app-shell"><input ref={uploadRef} type="file" accept=".conf,.txt,text/plain" className="visually-hidden" onChange={handleUpload} /><header className="topbar"><div className="brand"><div><strong>Surge Studio</strong><small>{text("配置编辑器", "CONFIG EDITOR")}</small></div></div><div className="topbar-actions"><div className="language-switch" role="group" aria-label="Language"><button className={language === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中</button><button className={language === "en" ? "active" : ""} onClick={() => setLanguage("en")}>EN</button></div><button className="top-action top-action-primary" onClick={exportConfig}>↓ <span>{text("下载配置文件", "Download config")}</span></button></div></header><div className="workspace"><aside className="sidebar"><div className="sidebar-top"><div className="workspace-label">{text("配置区块", "SECTIONS")}</div><button className="new-config" onClick={createSection} aria-label={text("添加区块", "Add section")}>＋</button></div><label className="search-box"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text("搜索配置项", "Search config")} /><kbd>⌘ K</kbd></label><nav className="section-nav" aria-label={text("配置区块", "Config sections")}>{visibleSections.map((section) => <button className={"nav-item " + (activeSection === section.name ? "active" : "")} key={section.name} onClick={() => setActiveSection(section.name)}><span>{sectionLabel(section.name, language)}</span><em>{lineCount(section)}</em></button>)}</nav><div className="sidebar-bottom"><div className="sidebar-file"><div><strong>{config.sourceName}</strong><small>{text("当前编辑中", "Editing now")}</small></div></div><button className="sidebar-upload" onClick={() => uploadRef.current?.click()}>↥ <span>{text("上传配置文件", "Upload config")}</span></button><button className="sidebar-reset" onClick={loadBase}>{text("重置为基础配置", "Reset baseline")}</button></div></aside><section className="content-area"><div className="content-scroll">{currentSection ? renderEditor(currentSection) : <div className="empty-state"><h3>{text("没有可编辑的区块", "No editable sections")}</h3></div>}</div><footer className="content-footer"><span>{text("上传、解析与导出均在本机浏览器完成", "Upload, parsing and export happen in this browser")}</span><span><a href="https://manual.nssurge.com/" target="_blank" rel="noreferrer">{text("Surge 手册", "Surge manual")}</a></span></footer></section></div>{notice && <div className="toast"><span>✓</span>{notice}</div>}</main>;
+  return <main className="app-shell"><input ref={uploadRef} type="file" accept=".conf,.txt,text/plain" className="visually-hidden" onChange={handleUpload} /><header className="topbar"><div className="brand"><div><strong>Surge Studio</strong><small>{text("配置编辑器", "CONFIG EDITOR")}</small></div></div><div className="topbar-actions"><div className="language-switch" role="group" aria-label="Language"><button className={language === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中</button><button className={language === "en" ? "active" : ""} onClick={() => setLanguage("en")}>EN</button></div><button className="top-action top-action-primary" onClick={exportConfig}>↓ <span>{text("下载配置文件", "Download config")}</span></button></div></header><div className="workspace"><aside className="sidebar"><div className="sidebar-top"><div className="workspace-label">{text("配置区块", "SECTIONS")}</div><button className="new-config" onClick={createSection} aria-label={text("添加区块", "Add section")}>＋</button></div><label className="search-box"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text("搜索配置项", "Search config")} /><kbd>⌘ K</kbd></label><nav className="section-nav" aria-label={text("配置区块", "Config sections")}>{visibleSections.map((section) => <button className={"nav-item " + (activeSection === section.name ? "active" : "")} key={section.name} onClick={() => setActiveSection(section.name)}><span>{sectionLabel(section.name, language)}</span><em>{lineCount(section)}</em></button>)}</nav><div className="sidebar-bottom"><div className="sidebar-file-picker"><button className={"sidebar-file " + (fileMenuOpen ? "open" : "")} onClick={() => setFileMenuOpen((open) => !open)} aria-expanded={fileMenuOpen} aria-haspopup="listbox"><div><strong>{config.sourceName}</strong><small>{text("当前编辑中", "Editing now")}</small></div><span className="sidebar-file-caret" aria-hidden="true">⌃</span></button>{fileMenuOpen && <div className="file-menu" role="listbox" aria-label={text("已保存的配置文件", "Saved configuration files")}>{workspace.files.map((file) => <div className={"file-menu-row " + (file.id === activeFile.id ? "active" : "")} key={file.id}><button className="file-menu-name" role="option" aria-selected={file.id === activeFile.id} onClick={() => selectWorkspaceFile(file.id)} title={file.config.sourceName}>{file.config.sourceName}</button>{file.id === activeFile.id ? <button className="file-menu-action file-menu-download" onClick={exportConfig} aria-label={text("下载当前配置文件", "Download current configuration")}>↓</button> : <button className="file-menu-action file-menu-delete" onClick={() => deleteWorkspaceFile(file.id)} aria-label={text("删除配置文件", "Delete configuration file")}>×</button>}</div>)}</div>}</div><button className="sidebar-upload" onClick={() => uploadRef.current?.click()}>↥ <span>{text("上传配置文件", "Upload config")}</span></button><button className="sidebar-reset" onClick={loadBase}>{text("重置为基础配置", "Reset baseline")}</button></div></aside><section className="content-area"><div className="content-scroll">{currentSection ? renderEditor(currentSection) : <div className="empty-state"><h3>{text("没有可编辑的区块", "No editable sections")}</h3></div>}</div><footer className="content-footer"><span>{text("上传、解析与导出均在本机浏览器完成", "Upload, parsing and export happen in this browser")}</span><span><a href="https://manual.nssurge.com/" target="_blank" rel="noreferrer">{text("Surge 手册", "Surge manual")}</a></span></footer></section></div>{notice && <div className="toast"><span>✓</span>{notice}</div>}</main>;
 }
