@@ -1,3 +1,4 @@
+
 "use client";
 
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -7,55 +8,120 @@ type LineKind = "entry" | "comment" | "blank" | "raw";
 type ConfigLine = { kind: LineKind; raw: string; key?: string; value?: string };
 type ConfigSection = { name: string; lines: ConfigLine[] };
 type ConfigDocument = { sections: ConfigSection[]; sourceName: string };
+type ParamKind = "input" | "textarea" | "toggle" | "select";
+type ParamSpec = { key: string; zh: string; en: string; kind?: ParamKind; options?: string[] };
 
-const DEFAULT_CONFIG = `[General]
-test-timeout = 3
-loglevel = notify
-ipv6 = true
-ipv6-vif = auto
-dns-server = 223.5.5.5, 119.29.29.29
-encrypted-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query
-skip-proxy = 127.0.0.0/8, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, localhost, *.local
-internet-test-url = http://connectivitycheck.platform.hicloud.com/generate_204
-proxy-test-url = http://cp.cloudflare.com/generate_204
-show-error-page-for-reject = true
-wifi-assist = true
-allow-wifi-access = true
-
-[Proxy]
-DIRECT = direct
-REJECT = reject
-US Premium = https, example.com, 443, sni=example.com, skip-cert-verify=false
-HK Relay = anytls, example.com, 443, password=change-me, sni=example.com
-
-[Proxy Group]
-Endpoint = select, DIRECT, "US Premium", "HK Relay", REJECT, no-alert=0
-Mainland Optimized = select, DIRECT, Endpoint, no-alert=0
-Auto = url-test, "US Premium", "HK Relay", url=http://cp.cloudflare.com/generate_204, interval=600
-
-[Rule]
-RULE-SET,https://ruleset.skk.moe/List/non_ip/domestic.conf,DIRECT,extended-matching
-RULE-SET,https://ruleset.skk.moe/List/non_ip/global.conf,Endpoint,extended-matching
-GEOIP,CN,DIRECT
-DOMAIN-SUFFIX,example.cn,DIRECT
-FINAL,Endpoint,dns-failed
-
-[MITM]
-h2 = true
-skip-server-cert-verify = false
-`;
+const DEFAULT_CONFIG = [
+  "[General]",
+  "test-timeout = 3",
+  "loglevel = notify",
+  "ipv6 = true",
+  "ipv6-vif = auto",
+  "dns-server = 223.5.5.5, 119.29.29.29",
+  "encrypted-dns-server = https://dns.alidns.com/dns-query, https://doh.pub/dns-query",
+  "skip-proxy = 127.0.0.0/8, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, localhost, *.local",
+  "internet-test-url = http://connectivitycheck.platform.hicloud.com/generate_204",
+  "proxy-test-url = http://cp.cloudflare.com/generate_204",
+  "show-error-page-for-reject = true",
+  "wifi-assist = true",
+  "allow-wifi-access = true",
+  "",
+  "[Proxy]",
+  "DIRECT = direct",
+  "REJECT = reject",
+  "US Premium = https, example.com, 443, sni=example.com, skip-cert-verify=false",
+  "HK Relay = anytls, example.com, 443, password=change-me, sni=example.com",
+  "",
+  "[Proxy Group]",
+  "Endpoint = select, DIRECT, \"US Premium\", \"HK Relay\", REJECT, no-alert=0",
+  "Mainland Optimized = select, DIRECT, Endpoint, no-alert=0",
+  "Auto = url-test, \"US Premium\", \"HK Relay\", url=http://cp.cloudflare.com/generate_204, interval=600",
+  "",
+  "[Rule]",
+  "RULE-SET,https://ruleset.skk.moe/List/non_ip/domestic.conf,DIRECT,extended-matching",
+  "RULE-SET,https://ruleset.skk.moe/List/non_ip/global.conf,Endpoint,extended-matching",
+  "GEOIP,CN,DIRECT",
+  "DOMAIN-SUFFIX,example.cn,DIRECT",
+  "FINAL,Endpoint,dns-failed",
+  "",
+  "[MITM]",
+  "h2 = true",
+  "skip-server-cert-verify = false",
+  ""
+].join("\n");
 
 const SECTION_META: Record<string, { label: string; labelEn: string; icon: string; description: string; descriptionEn: string }> = {
   General: { label: "通用设置", labelEn: "General", icon: "◌", description: "网络、DNS 与本机连接行为", descriptionEn: "Network, DNS and local connectivity behavior" },
-  Proxy: { label: "代理节点", labelEn: "Proxies", icon: "⌁", description: "管理出站代理与协议参数", descriptionEn: "Manage outbound proxies and protocol parameters" },
-  "Proxy Group": { label: "策略组", labelEn: "Proxy groups", icon: "◇", description: "为不同流量选择或自动测试策略", descriptionEn: "Choose or test policies for different traffic" },
-  Rule: { label: "分流规则", labelEn: "Rules", icon: "≡", description: "按域名、IP 与 GEOIP 决定流量路径", descriptionEn: "Route traffic by domain, IP and GEOIP" },
+  Proxy: { label: "代理节点", labelEn: "Proxies", icon: "⌁", description: "按代理方式拆解编辑服务器、端口与协议参数", descriptionEn: "Edit servers, ports and protocol parameters by proxy method" },
+  "Proxy Group": { label: "策略组", labelEn: "Proxy groups", icon: "◇", description: "按策略组筛选方式编辑成员与测速参数", descriptionEn: "Edit members and testing parameters by group method" },
+  Rule: { label: "分流规则", labelEn: "Rules", icon: "≡", description: "将原始规则拆成分流方式与对应参数", descriptionEn: "Break each rule into a routing method and its parameters" },
   MITM: { label: "HTTPS 解密", labelEn: "MITM", icon: "▣", description: "按需管理证书与 HTTPS 解密选项", descriptionEn: "Manage certificates and HTTPS decryption when needed" },
-  "SSID Setting": { label: "网络环境", labelEn: "SSID settings", icon: "⌁", description: "为特定 Wi-Fi 配置覆盖项", descriptionEn: "Overrides for specific Wi-Fi networks" },
+  "SSID Setting": { label: "网络环境", labelEn: "SSID settings", icon: "⌁", description: "为特定 Wi-Fi 配置覆盖项", descriptionEn: "Overrides for specific Wi-Fi networks" }
 };
 
-const TOGGLE_FIELDS = new Set(["ipv6", "show-error-page-for-reject", "wifi-assist", "allow-wifi-access", "h2", "skip-server-cert-verify"]);
-const SELECT_FIELDS: Record<string, string[]> = { loglevel: ["verbose", "notify", "warning", "error"], "ipv6-vif": ["auto", "always", "never"], "udp-policy-not-supported-behaviour": ["DIRECT", "REJECT", "fallback"] };
+const GENERAL_SELECT_FIELDS: Record<string, string[]> = {
+  loglevel: ["verbose", "notify", "warning", "error"],
+  "ipv6-vif": ["auto", "always", "never"],
+  "udp-policy-not-supported-behaviour": ["DIRECT", "REJECT", "fallback"]
+};
+
+const PROXY_METHODS = ["direct", "reject", "reject-tin", "http", "https", "socks5", "socks5-tls", "ss", "ssr", "vmess", "trojan", "anytls", "hysteria", "hysteria2", "wireguard", "ssh", "snell", "external"];
+const PROXY_METHOD_SPECS: Record<string, { zh: string; en: string; positional?: ParamSpec[]; options?: ParamSpec[] }> = {
+  direct: { zh: "直连", en: "Direct" },
+  reject: { zh: "拒绝", en: "Reject" },
+  "reject-tin": { zh: "拒绝（Tin）", en: "Reject Tin" },
+  http: { zh: "HTTP", en: "HTTP", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "tls", zh: "TLS", en: "TLS", kind: "toggle" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  https: { zh: "HTTPS", en: "HTTPS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  socks5: { zh: "SOCKS5", en: "SOCKS5", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "udp-relay", zh: "UDP Relay", en: "UDP relay", kind: "toggle" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  "socks5-tls": { zh: "SOCKS5 TLS", en: "SOCKS5 TLS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  ss: { zh: "Shadowsocks", en: "Shadowsocks", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "encrypt-method", zh: "加密方式", en: "Encryption method" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "udp-relay", zh: "UDP Relay", en: "UDP relay", kind: "toggle" }] },
+  ssr: { zh: "ShadowsocksR", en: "ShadowsocksR", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "encrypt-method", zh: "加密方式", en: "Encryption method" }, { key: "password", zh: "密码", en: "Password" }, { key: "protocol", zh: "协议", en: "Protocol" }, { key: "protocol-param", zh: "协议参数", en: "Protocol parameter" }, { key: "obfs", zh: "混淆", en: "Obfuscation" }, { key: "obfs-param", zh: "混淆参数", en: "Obfuscation parameter" }] },
+  vmess: { zh: "VMess", en: "VMess", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "UUID / 用户名", en: "UUID / username" }], options: [{ key: "tls", zh: "TLS", en: "TLS", kind: "toggle" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "ws", zh: "WebSocket", en: "WebSocket", kind: "toggle" }, { key: "ws-path", zh: "WS 路径", en: "WS path" }, { key: "ws-headers", zh: "WS Headers", en: "WS headers", kind: "textarea" }] },
+  trojan: { zh: "Trojan", en: "Trojan", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  anytls: { zh: "AnyTLS", en: "AnyTLS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  hysteria: { zh: "Hysteria", en: "Hysteria", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }, { key: "auth", zh: "认证", en: "Auth" }] },
+  hysteria2: { zh: "Hysteria 2", en: "Hysteria 2", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  wireguard: { zh: "WireGuard", en: "WireGuard", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "private-key", zh: "私钥", en: "Private key" }, { key: "peer-public-key", zh: "Peer 公钥", en: "Peer public key" }, { key: "ip-address", zh: "虚拟 IP", en: "Virtual IP" }, { key: "dns", zh: "DNS", en: "DNS" }] },
+  ssh: { zh: "SSH", en: "SSH", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "private-key", zh: "私钥", en: "Private key", kind: "textarea" }, { key: "host-key", zh: "Host key", en: "Host key" }] },
+  snell: { zh: "Snell", en: "Snell", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "psk", zh: "PSK", en: "PSK" }, { key: "version", zh: "版本", en: "Version" }], options: [{ key: "obfs-host", zh: "混淆主机", en: "Obfuscation host" }, { key: "obfs-uri", zh: "混淆 URI", en: "Obfuscation URI" }] },
+  external: { zh: "External", en: "External", positional: [{ key: "executable", zh: "可执行文件", en: "Executable" }, { key: "arguments", zh: "参数", en: "Arguments" }] }
+};
+
+const GROUP_METHODS = ["select", "url-test", "fallback", "load-balance", "ssid", "smart", "external"];
+const GROUP_METHOD_LABELS: Record<string, { zh: string; en: string }> = {
+  select: { zh: "手动选择", en: "Select" }, "url-test": { zh: "URL 测速", en: "URL test" }, fallback: { zh: "故障转移", en: "Fallback" }, "load-balance": { zh: "负载均衡", en: "Load balance" }, ssid: { zh: "SSID 选择", en: "SSID" }, smart: { zh: "智能选择", en: "Smart" }, external: { zh: "外部策略", en: "External" }
+};
+const GROUP_OPTION_SPECS: Record<string, ParamSpec[]> = {
+  select: [{ key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "toggle" }],
+  "url-test": [{ key: "url", zh: "测速 URL", en: "Test URL" }, { key: "interval", zh: "测速间隔（秒）", en: "Interval (s)" }, { key: "timeout", zh: "超时（毫秒）", en: "Timeout (ms)" }, { key: "tolerance", zh: "容差（毫秒）", en: "Tolerance (ms)" }, { key: "max-failed-times", zh: "最大失败次数", en: "Max failed times" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }],
+  fallback: [{ key: "url", zh: "检测 URL", en: "Check URL" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }, { key: "timeout", zh: "超时（毫秒）", en: "Timeout (ms)" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }],
+  "load-balance": [{ key: "strategy", zh: "均衡策略", en: "Strategy", kind: "select", options: ["consistent-hashing", "round-robin", "random", "sticky-sessions"] }, { key: "url", zh: "检测 URL", en: "Check URL" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }],
+  ssid: [{ key: "ssid", zh: "SSID", en: "SSID" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }],
+  smart: [{ key: "url", zh: "检测 URL", en: "Check URL" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }],
+  external: [{ key: "external-url", zh: "外部策略 URL", en: "External policy URL" }, { key: "policy-path", zh: "策略文件路径", en: "Policy path" }, { key: "update-interval", zh: "更新间隔（秒）", en: "Update interval (s)" }]
+};
+
+const RULE_METHODS = ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "IP-CIDR", "IP-CIDR6", "IP-ASN", "GEOIP", "RULE-SET", "PROCESS-NAME", "USER-AGENT", "URL-REGEX", "AND", "OR", "NOT", "SCRIPT", "FINAL", "MATCH"];
+const RULE_SPECS: Record<string, ParamSpec[]> = {
+  DOMAIN: [{ key: "pattern", zh: "域名", en: "Domain" }, { key: "policy", zh: "策略", en: "Policy" }],
+  "DOMAIN-SUFFIX": [{ key: "pattern", zh: "域名后缀", en: "Domain suffix" }, { key: "policy", zh: "策略", en: "Policy" }],
+  "DOMAIN-KEYWORD": [{ key: "pattern", zh: "域名关键词", en: "Domain keyword" }, { key: "policy", zh: "策略", en: "Policy" }],
+  "DOMAIN-WILDCARD": [{ key: "pattern", zh: "通配域名", en: "Wildcard domain" }, { key: "policy", zh: "策略", en: "Policy" }],
+  "IP-CIDR": [{ key: "cidr", zh: "CIDR 网段", en: "CIDR" }, { key: "policy", zh: "策略", en: "Policy" }, { key: "options", zh: "附加选项", en: "Options" }],
+  "IP-CIDR6": [{ key: "cidr", zh: "IPv6 网段", en: "IPv6 CIDR" }, { key: "policy", zh: "策略", en: "Policy" }, { key: "options", zh: "附加选项", en: "Options" }],
+  "IP-ASN": [{ key: "asn", zh: "ASN", en: "ASN" }, { key: "policy", zh: "策略", en: "Policy" }],
+  GEOIP: [{ key: "country", zh: "国家/地区代码", en: "Country code" }, { key: "policy", zh: "策略", en: "Policy" }, { key: "options", zh: "附加选项", en: "Options" }],
+  "RULE-SET": [{ key: "ruleset", zh: "规则集 URL", en: "Ruleset URL", kind: "textarea" }, { key: "policy", zh: "策略", en: "Policy" }, { key: "options", zh: "附加选项", en: "Options" }],
+  "PROCESS-NAME": [{ key: "process", zh: "进程名", en: "Process name" }, { key: "policy", zh: "策略", en: "Policy" }],
+  "USER-AGENT": [{ key: "pattern", zh: "User-Agent", en: "User-Agent", kind: "textarea" }, { key: "policy", zh: "策略", en: "Policy" }],
+  "URL-REGEX": [{ key: "regex", zh: "正则表达式", en: "Regular expression", kind: "textarea" }, { key: "policy", zh: "策略", en: "Policy" }],
+  AND: [{ key: "expression", zh: "条件表达式", en: "Expression", kind: "textarea" }, { key: "policy", zh: "策略", en: "Policy" }],
+  OR: [{ key: "expression", zh: "条件表达式", en: "Expression", kind: "textarea" }, { key: "policy", en: "Policy", zh: "策略" }],
+  NOT: [{ key: "expression", zh: "条件表达式", en: "Expression", kind: "textarea" }, { key: "policy", zh: "策略", en: "Policy" }],
+  SCRIPT: [{ key: "script", zh: "脚本名", en: "Script" }, { key: "policy", zh: "策略", en: "Policy" }, { key: "timeout", zh: "超时（秒）", en: "Timeout (s)" }],
+  FINAL: [{ key: "policy", zh: "最终策略", en: "Final policy" }, { key: "options", zh: "附加选项", en: "Options" }],
+  MATCH: [{ key: "policy", zh: "策略", en: "Policy" }]
+};
 
 function parseConfig(text: string, sourceName = "surge-baseline.conf"): ConfigDocument {
   const sections: ConfigSection[] = [];
@@ -68,7 +134,7 @@ function parseConfig(text: string, sourceName = "surge-baseline.conf"): ConfigDo
       else { active = { name: sectionMatch[1].trim(), lines: [] }; sections.push(active); }
       return;
     }
-    if (rawLine.trim() === "") { active.lines.push({ kind: "blank", raw: rawLine }); return; }
+    if (!rawLine.trim()) { active.lines.push({ kind: "blank", raw: rawLine }); return; }
     if (/^\s*[#;]/.test(rawLine)) { active.lines.push({ kind: "comment", raw: rawLine }); return; }
     const entryMatch = rawLine.match(/^\s*([^=]+?)\s*=\s*(.*)$/);
     if (entryMatch) { active.lines.push({ kind: "entry", raw: rawLine, key: entryMatch[1].trim(), value: entryMatch[2].trim() }); return; }
@@ -79,23 +145,82 @@ function parseConfig(text: string, sourceName = "surge-baseline.conf"): ConfigDo
 
 function serializeConfig(config: ConfigDocument) {
   return config.sections.map((section) => {
-    const lines = section.lines.map((line) => line.kind === "entry" ? `${line.key} = ${line.value ?? ""}` : line.raw);
-    return `[${section.name}]\n${lines.join("\n")}`.trimEnd();
-  }).join("\n\n") + "\n";
+    const body = section.lines.map((line) => line.kind === "entry" ? String(line.key || "") + " = " + (line.value || "") : line.raw).join("\n");
+    return "[" + section.name + "]\n" + body;
+  }).join("\n\n").replace(/\s+$/, "") + "\n";
 }
 
-function lineCount(section: ConfigSection) { return section.lines.filter((line) => line.kind === "entry" || line.kind === "raw").length; }
-function parseBoolean(value?: string) { return value?.toLowerCase() === "true"; }
-function sectionLabel(name: string, language: Language) { const meta = SECTION_META[name]; return meta ? (language === "zh" ? meta.label : meta.labelEn) : name; }
-function fieldLabel(key: string, language: Language) {
-  const labels: Record<string, [string, string]> = {
-    "test-timeout": ["测速超时", "Test timeout"], loglevel: ["日志级别", "Log level"], ipv6: ["启用 IPv6", "Enable IPv6"], "ipv6-vif": ["IPv6 虚拟接口", "IPv6 virtual interface"],
-    "dns-server": ["DNS 服务器", "DNS servers"], "encrypted-dns-server": ["加密 DNS", "Encrypted DNS"], "skip-proxy": ["直连地址", "Skip proxy"],
-    "internet-test-url": ["网络连通性检测", "Internet test URL"], "proxy-test-url": ["代理测速地址", "Proxy test URL"], "show-error-page-for-reject": ["拒绝请求显示错误页", "Show error page for reject"],
-    "wifi-assist": ["Wi-Fi Assist", "Wi-Fi Assist"], "allow-wifi-access": ["允许 Wi-Fi 访问", "Allow Wi-Fi access"], h2: ["HTTP/2", "HTTP/2"], "skip-server-cert-verify": ["跳过证书验证", "Skip certificate verification"],
-  };
-  const result = labels[key]; return result ? (language === "zh" ? result[0] : result[1]) : key;
+function tokenize(value: string) {
+  const tokens: string[] = [];
+  let current = "";
+  let quote = "";
+  let escaped = false;
+  for (const char of value) {
+    if (escaped) { current += char; escaped = false; continue; }
+    if (char === "\\" && quote) { escaped = true; continue; }
+    if ((char === "\"" || char === "'") && (!quote || quote === char)) { quote = quote ? "" : char; continue; }
+    if (char === "," && !quote) { tokens.push(current.trim()); current = ""; continue; }
+    current += char;
+  }
+  if (current.trim() || value.endsWith(",")) tokens.push(current.trim());
+  return tokens;
 }
+
+function formatToken(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  return /[\s,]/.test(trimmed) ? "\"" + trimmed.replaceAll("\"", "\\\"") + "\"" : trimmed;
+}
+
+function parseKeyValueTokens(tokens: string[]) {
+  const options: Record<string, string> = {};
+  const positional: string[] = [];
+  tokens.forEach((token) => {
+    const separator = token.indexOf("=");
+    if (separator > 0) options[token.slice(0, separator).trim()] = token.slice(separator + 1).trim();
+    else positional.push(token.trim());
+  });
+  return { options, positional };
+}
+
+function parseProxy(value: string) {
+  const tokens = tokenize(value);
+  const method = (tokens.shift() || "http").toLowerCase();
+  const parsed = parseKeyValueTokens(tokens);
+  const specs = PROXY_METHOD_SPECS[method]?.positional || [];
+  return { method, positional: specs.map((_, index) => parsed.positional[index] || ""), extras: parsed.positional.slice(specs.length), options: parsed.options };
+}
+
+function serializeProxy(draft: ReturnType<typeof parseProxy>) {
+  const parts = [draft.method].concat(draft.positional).concat(draft.extras).concat(Object.entries(draft.options).map(([key, value]) => key + "=" + formatToken(value)));
+  return parts.filter((part, index) => index === 0 || part !== "").map((part, index) => index === 0 ? part : formatToken(part)).join(", ");
+}
+
+function parseGroup(value: string) {
+  const tokens = tokenize(value);
+  const method = (tokens.shift() || "select").toLowerCase();
+  const parsed = parseKeyValueTokens(tokens);
+  return { method, members: parsed.positional, options: parsed.options };
+}
+
+function serializeGroup(draft: ReturnType<typeof parseGroup>) {
+  return [draft.method].concat(draft.members.filter(Boolean).map(formatToken)).concat(Object.entries(draft.options).map(([key, value]) => key + "=" + formatToken(value))).join(", ");
+}
+
+function parseRule(value: string) {
+  const tokens = tokenize(value);
+  return { method: (tokens.shift() || "DOMAIN-SUFFIX").toUpperCase(), args: tokens };
+}
+
+function serializeRule(draft: ReturnType<typeof parseRule>) {
+  return [draft.method].concat(draft.args.map(formatToken)).join(",");
+}
+
+function parseBoolean(value?: string) { return value?.toLowerCase() === "true"; }
+function isBoolean(value?: string) { return value?.toLowerCase() === "true" || value?.toLowerCase() === "false"; }
+function lineCount(section: ConfigSection) { return section.lines.filter((line) => line.kind === "entry" || line.kind === "raw").length; }
+function sectionLabel(name: string, language: Language) { const meta = SECTION_META[name]; return meta ? (language === "zh" ? meta.label : meta.labelEn) : name; }
+function localized(spec: { zh: string; en: string }, language: Language) { return language === "zh" ? spec.zh : spec.en; }
 function Icon({ children }: { children: string }) { return <span className="icon-mark" aria-hidden="true">{children}</span>; }
 
 export default function Home() {
@@ -111,16 +236,20 @@ export default function Home() {
   const text = (zh: string, en: string) => language === "zh" ? zh : en;
   const visibleSections = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return config.sections.filter((section) => !normalized || section.name.toLowerCase().includes(normalized) || section.lines.some((line) => `${line.key ?? ""} ${line.value ?? ""} ${line.raw}`.toLowerCase().includes(normalized)));
+    return config.sections.filter((section) => !normalized || section.name.toLowerCase().includes(normalized) || section.lines.some((line) => (String(line.key || "") + " " + String(line.value || "") + " " + line.raw).toLowerCase().includes(normalized)));
   }, [config, query]);
-  const currentSection = config.sections.find((section) => section.name === activeSection) ?? config.sections[0];
+  const currentSection = config.sections.find((section) => section.name === activeSection) || config.sections[0];
 
   function updateLine(sectionName: string, lineIndex: number, patch: Partial<ConfigLine>) {
     setConfig((current) => ({ ...current, sections: current.sections.map((section) => section.name !== sectionName ? section : ({ ...section, lines: section.lines.map((line, index) => index === lineIndex ? { ...line, ...patch } : line) })) }));
   }
-  function addOption(sectionName: string) {
-    setConfig((current) => ({ ...current, sections: current.sections.map((section) => section.name !== sectionName ? section : ({ ...section, lines: [...section.lines, { kind: "entry", raw: "", key: "new-option", value: "" }] })) }));
-    setNotice(text("已添加一个可编辑选项", "An editable option was added"));
+  function deleteLine(sectionName: string, lineIndex: number) {
+    setConfig((current) => ({ ...current, sections: current.sections.map((section) => section.name !== sectionName ? section : ({ ...section, lines: section.lines.filter((_, index) => index !== lineIndex) })) }));
+  }
+  function addLine(sectionName: string) {
+    const line: ConfigLine = sectionName === "Proxy" ? { kind: "entry", raw: "", key: "New Proxy", value: "https, example.com, 443" } : sectionName === "Proxy Group" ? { kind: "entry", raw: "", key: "New Group", value: "select, DIRECT" } : sectionName === "Rule" ? { kind: "raw", raw: "DOMAIN-SUFFIX,example.com,DIRECT" } : { kind: "entry", raw: "", key: "new-option", value: "" };
+    setConfig((current) => ({ ...current, sections: current.sections.map((section) => section.name !== sectionName ? section : ({ ...section, lines: [...section.lines, line] })) }));
+    setNotice(text("已添加一行，可直接编辑名称与参数", "A row was added; edit its name and parameters"));
   }
   function createSection() {
     const name = window.prompt(text("输入新的 Surge 区块名称", "Enter a new Surge section name"));
@@ -135,27 +264,83 @@ export default function Home() {
       if (section.name !== "General") return section;
       const base = baseline.sections.find((item) => item.name === "General");
       if (!base) return section;
-      const keep = new Map(section.lines.filter((line) => line.kind === "entry" && line.key).map((line) => [line.key!, line]));
-      return { ...section, lines: base.lines.map((line) => line.kind === "entry" && line.key ? keep.get(line.key) ?? line : line) };
+      const keep = new Map(section.lines.filter((line) => line.kind === "entry" && line.key).map((line) => [line.key as string, line]));
+      return { ...section, lines: base.lines.map((line) => line.kind === "entry" && line.key ? keep.get(line.key) || line : line) };
     }) }));
     setNotice(text("大陆优化基线已应用，现有通用字段已尽量保留", "Mainland baseline applied; existing general fields were kept where possible"));
   }
   function loadBase() { setConfig(parseConfig(DEFAULT_CONFIG)); setActiveSection("General"); setNotice(text("已载入安全的基础配置，不含个人节点凭据", "Safe starter config loaded without personal credentials")); }
   function handleUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]; if (!file) return;
-    file.text().then((contents) => { const parsed = parseConfig(contents, file.name); setConfig(parsed); setActiveSection(parsed.sections[0]?.name ?? "General"); setNotice(text(`已解析 ${file.name}，内容只在本机浏览器处理`, `${file.name} parsed locally in your browser`)); }); event.target.value = "";
+    const file = event.target.files?.[0];
+    if (!file) return;
+    file.text().then((contents) => { const parsed = parseConfig(contents, file.name); setConfig(parsed); setActiveSection(parsed.sections[0]?.name || "General"); setNotice(text("已解析 " + file.name + "，内容只在本机浏览器处理", file.name + " parsed locally in your browser")); });
+    event.target.value = "";
   }
   function exportConfig() {
-    const blob = new Blob([serializeConfig(config)], { type: "text/plain;charset=utf-8" }); const url = URL.createObjectURL(blob); const anchor = window.document.createElement("a");
-    anchor.href = url; anchor.download = config.sourceName.replace(/\.[^.]+$/, "") + "-edited.conf"; anchor.click(); URL.revokeObjectURL(url); setNotice(text("配置已导出", "Configuration exported"));
+    const blob = new Blob([serializeConfig(config)], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = window.document.createElement("a");
+    anchor.href = url;
+    anchor.download = config.sourceName.replace(/\.[^.]+$/, "") + "-edited.conf";
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setNotice(text("配置已导出", "Configuration exported"));
   }
   function copyConfig() { navigator.clipboard?.writeText(serializeConfig(config)); setNotice(text("配置文本已复制", "Configuration copied")); }
+
+  function renderToggle(value: string, onChange: (next: string) => void, label: string) {
+    return <button className={"toggle " + (parseBoolean(value) ? "on" : "")} onClick={() => onChange(parseBoolean(value) ? "false" : "true")} aria-label={label + ": " + value}><span /></button>;
+  }
+  function renderParamControl(spec: ParamSpec, value: string, onChange: (next: string) => void, label: string) {
+    if (spec.kind === "toggle" || isBoolean(value)) return renderToggle(value || "false", onChange, label);
+    if (spec.kind === "select") {
+      const options = [...(spec.options || []), ...(value && !(spec.options || []).includes(value) ? [value] : [])];
+      return <select value={value} onChange={(event) => onChange(event.target.value)} aria-label={label}>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
+    }
+    if (spec.kind === "textarea") return <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={2} aria-label={label} />;
+    return <input value={value} onChange={(event) => onChange(event.target.value)} aria-label={label} />;
+  }
+  function renderStructuredParam(spec: ParamSpec, value: string, onChange: (next: string) => void) {
+    const label = localized(spec, language);
+    return <div className="structured-param" key={spec.key}><label>{label}<small>{spec.key}</small></label><div>{renderParamControl(spec, value, onChange, label)}</div></div>;
+  }
+
+  function renderProxyRow(section: ConfigSection, line: ConfigLine, index: number) {
+    const draft = parseProxy(line.value || "");
+    const methodSpec = PROXY_METHOD_SPECS[draft.method] || { zh: draft.method, en: draft.method, positional: [] };
+    const positional = methodSpec.positional || [];
+    const options = methodSpec.options || [];
+    const setDraft = (next: ReturnType<typeof parseProxy>) => updateLine(section.name, index, { value: serializeProxy(next) });
+    return <div className="structured-row" key={section.name + "-" + index}><div className="structured-name"><input value={line.key || ""} onChange={(event) => updateLine(section.name, index, { key: event.target.value })} aria-label={text("代理节点名称", "Proxy name")} /><small>{text("节点名称", "Node name")}</small></div><div className="structured-body"><div className="method-line"><label>{text("代理方式", "Proxy method")}</label><select value={draft.method} onChange={(event) => setDraft(parseProxy(event.target.value))}>{PROXY_METHODS.map((method) => <option key={method} value={method}>{PROXY_METHOD_SPECS[method] ? localized(PROXY_METHOD_SPECS[method], language) : method}</option>)}</select><code>{draft.method}</code></div><div className="param-grid">{positional.map((spec, position) => renderStructuredParam(spec, draft.positional[position] || "", (next) => { const nextPositional = [...draft.positional]; nextPositional[position] = next; setDraft({ ...draft, positional: nextPositional }); }))}{options.map((spec) => renderStructuredParam(spec, draft.options[spec.key] || (spec.kind === "toggle" ? "false" : ""), (next) => setDraft({ ...draft, options: { ...draft.options, [spec.key]: next } })))}<div className="structured-param structured-extra"><label>{text("高级参数", "Advanced parameters")}<small>{text("保留未识别参数，逗号分隔", "Unrecognized parameters, comma separated")}</small></label><textarea value={draft.extras.join(", ")} onChange={(event) => setDraft({ ...draft, extras: tokenize(event.target.value) })} rows={2} /></div></div></div><button className="row-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除代理节点", "Delete proxy")}>×</button></div>;
+  }
+
+  function renderGroupRow(section: ConfigSection, line: ConfigLine, index: number) {
+    const draft = parseGroup(line.value || "");
+    const specs = GROUP_OPTION_SPECS[draft.method] || [];
+    const setDraft = (next: ReturnType<typeof parseGroup>) => updateLine(section.name, index, { value: serializeGroup(next) });
+    return <div className="structured-row" key={section.name + "-" + index}><div className="structured-name"><input value={line.key || ""} onChange={(event) => updateLine(section.name, index, { key: event.target.value })} aria-label={text("策略组名称", "Proxy group name")} /><small>{text("策略组名称", "Group name")}</small></div><div className="structured-body"><div className="method-line"><label>{text("筛选方式", "Group method")}</label><select value={draft.method} onChange={(event) => setDraft({ ...parseGroup(event.target.value), members: draft.members })}>{GROUP_METHODS.map((method) => <option key={method} value={method}>{localized(GROUP_METHOD_LABELS[method], language)}</option>)}</select><code>{draft.method}</code></div><div className="param-grid"><div className="structured-param structured-members"><label>{text("成员节点 / 策略组", "Members / groups")}<small>proxies</small></label><textarea value={draft.members.join(", ")} onChange={(event) => setDraft({ ...draft, members: tokenize(event.target.value) })} rows={2} /></div>{specs.map((spec) => renderStructuredParam(spec, draft.options[spec.key] || (spec.kind === "toggle" ? "false" : spec.options?.[0] || ""), (next) => setDraft({ ...draft, options: { ...draft.options, [spec.key]: next } })))}</div></div><button className="row-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除策略组", "Delete proxy group")}>×</button></div>;
+  }
+
+  function renderRuleRow(section: ConfigSection, line: ConfigLine, index: number) {
+    const draft = parseRule(line.raw);
+    const specs = RULE_SPECS[draft.method] || [{ key: "parameters", zh: "参数", en: "Parameters", kind: "textarea" as ParamKind }];
+    const setDraft = (next: ReturnType<typeof parseRule>) => updateLine(section.name, index, { raw: serializeRule(next) });
+    return <div className="structured-row" key={section.name + "-" + index}><div className="structured-name"><select value={draft.method} onChange={(event) => setDraft({ ...parseRule(event.target.value), args: draft.args })} aria-label={text("分流方式", "Rule method")}>{RULE_METHODS.map((method) => <option key={method} value={method}>{method}</option>)}</select><small>{text("分流方式", "Routing method")}</small></div><div className="structured-body"><div className="method-line"><label>{text("分流方式", "Routing method")}</label><strong>{draft.method}</strong><code>{text("原始行已拆解", "Parsed from raw line")}</code></div><div className="param-grid">{specs.map((spec, position) => renderStructuredParam(spec, draft.args[position] || "", (next) => { const args = [...draft.args]; args[position] = next; setDraft({ ...draft, args }); }))}{draft.args.length > specs.length && <div className="structured-param structured-extra"><label>{text("其他参数", "Other parameters")}<small>{text("保留额外规则参数", "Preserve extra rule parameters")}</small></label><textarea value={draft.args.slice(specs.length).join(", ")} onChange={(event) => setDraft({ ...draft, args: draft.args.slice(0, specs.length).concat(tokenize(event.target.value)) })} rows={2} /></div>}</div></div><button className="row-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除分流规则", "Delete rule")}>×</button></div>;
+  }
+
+  function renderGenericRow(section: ConfigSection, line: ConfigLine, index: number) {
+    const label = line.key || text("原始行", "Raw line");
+    const value = line.kind === "entry" ? line.value || "" : line.raw;
+    const long = value.length > 72 || ["dns-server", "encrypted-dns-server", "skip-proxy", "policy-path"].includes(line.key || "");
+    return <div className={"field-row " + (line.kind === "raw" ? "raw-row" : "")} key={section.name + "-" + index}><div className="field-label">{line.kind === "entry" ? <input className="field-name-input" value={line.key || ""} onChange={(event) => updateLine(section.name, index, { key: event.target.value })} aria-label={text("选项名称", "Option name")} /> : <span>{label}</span>}<small>{line.kind === "entry" ? (line.key || "option") : text("整行编辑", "Full line")}</small></div><div className="field-control">{line.kind === "entry" && isBoolean(value) ? renderToggle(value, (next) => updateLine(section.name, index, { value: next }), label) : line.kind === "entry" && GENERAL_SELECT_FIELDS[line.key || ""] ? <select value={value} onChange={(event) => updateLine(section.name, index, { value: event.target.value })} aria-label={label}>{GENERAL_SELECT_FIELDS[line.key || ""].map((option) => <option key={option} value={option}>{option}</option>)}</select> : long ? <textarea value={value} onChange={(event) => updateLine(section.name, index, line.kind === "raw" ? { raw: event.target.value } : { value: event.target.value })} rows={2} aria-label={label} /> : <input value={value} onChange={(event) => updateLine(section.name, index, line.kind === "raw" ? { raw: event.target.value } : { value: event.target.value })} aria-label={label} />}</div><button className="row-delete field-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除选项", "Delete option")}>×</button></div>;
+  }
 
   function renderEditor(section: ConfigSection) {
     const meta = SECTION_META[section.name];
     const editableLines = section.lines.map((line, index) => ({ line, index })).filter(({ line }) => line.kind === "entry" || line.kind === "raw");
-    return <section className="editor-layout"><div className="editor-main"><div className="editor-title-row"><div className="editor-heading"><div className="section-icon-large">{meta?.icon ?? "□"}</div><div><p className="section-overline">{section.name.toUpperCase()}</p><h1>{sectionLabel(section.name, language)}</h1></div></div><span className="item-count">{editableLines.length} {text("项", "items")}</span></div><p className="editor-description">{language === "zh" ? (meta?.description ?? "编辑此区块并保留未识别的 Surge 语法。") : (meta?.descriptionEn ?? "Edit this section while keeping unrecognized Surge syntax intact.")}</p>{section.name === "Rule" && <div className="callout"><span className="callout-mark">↳</span><span>{text("规则按原始语法保留，可以直接编辑整行。", "Rules stay in their original syntax; edit each full line directly.")}</span></div>}{section.name === "MITM" && <div className="warning-callout"><span className="callout-mark">!</span><span>{text("MITM 涉及证书与 HTTPS 解密，只在明确需要时启用。", "MITM involves certificates and HTTPS decryption; enable it only when needed.")}</span></div>}<div className="field-list">{editableLines.length === 0 && <div className="empty-state"><div className="empty-symbol">∅</div><h3>{text("这个区块还没有可编辑项", "No editable items yet")}</h3></div>}{editableLines.map(({ line, index }) => { const label = line.kind === "entry" ? (line.key ?? "option") : text("原始规则行", "Raw line"); const fieldKey = line.key ?? "raw"; const value = line.kind === "entry" ? line.value ?? "" : line.raw; const isLong = value.length > 72 || ["dns-server", "encrypted-dns-server", "skip-proxy", "policy-path"].includes(fieldKey); return <div className={`field-row ${line.kind === "raw" ? "raw-row" : ""}`} key={`${section.name}-${index}`}><div className="field-label"><span>{fieldLabel(label, language)}</span><small>{line.kind === "entry" ? fieldKey : text("整行编辑", "Full line")}</small></div><div className="field-control">{line.kind === "entry" && TOGGLE_FIELDS.has(fieldKey) ? <button className={`toggle ${parseBoolean(value) ? "on" : ""}`} onClick={() => updateLine(section.name, index, { value: parseBoolean(value) ? "false" : "true" })} aria-label={`${label}: ${value}`}><span /></button> : line.kind === "entry" && SELECT_FIELDS[fieldKey] ? <select value={value} onChange={(event) => updateLine(section.name, index, { value: event.target.value })} aria-label={label}>{SELECT_FIELDS[fieldKey].map((option) => <option key={option} value={option}>{option}</option>)}</select> : isLong ? <textarea value={value} onChange={(event) => updateLine(section.name, index, line.kind === "raw" ? { raw: event.target.value } : { value: event.target.value })} rows={2} aria-label={label} /> : <input value={value} onChange={(event) => updateLine(section.name, index, line.kind === "raw" ? { raw: event.target.value } : { value: event.target.value })} aria-label={label} />}</div></div>; })}</div><button className="add-option" onClick={() => addOption(section.name)}>＋ {text("添加选项", "Add option")}</button></div><aside className="editor-side"><div className="side-card raw-preview-card"><div className="side-card-title"><span>{text("原始区块", "Raw section")}</span><span className="live-dot" /></div><pre>{serializeConfig({ sections: [section], sourceName: "" })}</pre><button className="small-action" onClick={copyConfig}>{text("复制完整配置", "Copy full config")} ↗</button></div><div className="side-card side-tip"><strong>{text("编辑提示", "Editing note")}</strong><p>{text("修改会立即反映在导出预览中。原始配置文件始终保持不变。", "Edits are reflected in the export preview. Your original file is never changed.")}</p></div></aside></section>;
+    const structured = section.name === "Proxy" || section.name === "Proxy Group" || section.name === "Rule";
+    return <section className="editor-layout"><div className="editor-main"><div className="editor-title-row"><div className="editor-heading"><div className="section-icon-large">{meta?.icon || "□"}</div><div><p className="section-overline">{section.name.toUpperCase()}</p><h1>{sectionLabel(section.name, language)}</h1></div></div><div className="editor-title-actions"><span className="item-count">{editableLines.length} {text("项", "items")}</span>{structured && <><button className="row-action" onClick={() => addLine(section.name)} aria-label={text("添加一行", "Add row")}>＋</button><button className="row-action" onClick={() => { const last = editableLines[editableLines.length - 1]; if (last) deleteLine(section.name, last.index); }} aria-label={text("删除最后一行", "Delete last row")}>−</button></>}</div></div><p className="editor-description">{language === "zh" ? (meta?.description || "编辑此区块并保留未识别的 Surge 语法。") : (meta?.descriptionEn || "Edit this section while keeping unrecognized Surge syntax intact.")}</p>{section.name === "Rule" && <div className="callout"><span className="callout-mark">↳</span><span>{text("左侧选择分流方式，右侧编辑该方式的参数；导出时仍会输出标准原始规则行。", "Choose a routing method on the left and edit its parameters; export still uses standard raw rule lines.")}</span></div>}{section.name === "MITM" && <div className="warning-callout"><span className="callout-mark">!</span><span>{text("MITM 涉及证书与 HTTPS 解密，只在明确需要时启用。", "MITM involves certificates and HTTPS decryption; enable it only when needed.")}</span></div>}<div className={"field-list " + (structured ? "structured-list" : "")}>{editableLines.length === 0 && <div className="empty-state"><div className="empty-symbol">∅</div><h3>{text("这个区块还没有可编辑项", "No editable items yet")}</h3></div>}{editableLines.map(({ line, index }) => section.name === "Proxy" ? renderProxyRow(section, line, index) : section.name === "Proxy Group" ? renderGroupRow(section, line, index) : section.name === "Rule" ? renderRuleRow(section, line, index) : renderGenericRow(section, line, index))}</div>{!structured && <button className="add-option" onClick={() => addLine(section.name)}>＋ {text("添加选项", "Add option")}</button>}</div><aside className="editor-side"><div className="side-card raw-preview-card"><div className="side-card-title"><span>{text("原始区块", "Raw section")}</span><span className="live-dot" /></div><pre>{serializeConfig({ sections: [section], sourceName: "" })}</pre><button className="small-action" onClick={copyConfig}>{text("复制完整配置", "Copy full config")} ↗</button></div><div className="side-card side-tip"><strong>{text("编辑提示", "Editing note")}</strong><p>{text("修改会立即反映在导出预览中。原始配置文件始终保持不变。", "Edits are reflected in the export preview. Your original file is never changed.")}</p></div></aside></section>;
   }
 
-  return <main className="app-shell"><input ref={uploadRef} type="file" accept=".conf,.txt,text/plain" className="visually-hidden" onChange={handleUpload} /><header className="topbar"><div className="brand"><div className="brand-symbol"><span /></div><div><strong>Surge Studio</strong><small>{text("配置编辑器", "CONFIG EDITOR")}</small></div></div><div className="topbar-actions"><span className="local-status"><span />{text("本地模式", "Local only")}</span><div className="language-switch" role="group" aria-label="Language"><button className={language === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中</button><button className={language === "en" ? "active" : ""} onClick={() => setLanguage("en")}>EN</button></div><button className="top-action" onClick={() => uploadRef.current?.click()}>↥ <span>{text("上传", "Upload")}</span></button><button className="top-action" onClick={loadBase}>＋ <span>{text("基础配置", "Baseline")}</span></button><button className="top-action" onClick={applyMainlandBaseline}>⌁ <span>{text("大陆优化", "CN baseline")}</span></button><button className="top-action top-action-primary" onClick={exportConfig}>↓ <span>{text("导出", "Export")}</span></button></div></header><div className="workspace"><aside className="sidebar"><div className="sidebar-top"><div className="workspace-label">{text("配置区块", "SECTIONS")}</div><button className="new-config" onClick={createSection} aria-label={text("添加区块", "Add section")}>＋</button></div><label className="search-box"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text("搜索配置项", "Search config")} /><kbd>⌘ K</kbd></label><nav className="section-nav" aria-label={text("配置区块", "Config sections")}>{visibleSections.map((section) => { const meta = SECTION_META[section.name]; return <button className={`nav-item ${activeSection === section.name ? "active" : ""}`} key={section.name} onClick={() => setActiveSection(section.name)}><Icon>{meta?.icon ?? "□"}</Icon><span>{sectionLabel(section.name, language)}</span><em>{lineCount(section)}</em></button>; })}</nav><div className="sidebar-bottom"><div className="sidebar-file"><span className="file-icon">▤</span><div><strong>{config.sourceName}</strong><small>{text("当前编辑中", "Editing now")}</small></div></div><button className="sidebar-link" onClick={loadBase}>{text("重置为基础配置", "Reset baseline")}</button><div className="sidebar-build"><span className="cloud-mark">☁</span><span>{text("Cloudflare Pages 就绪", "Cloudflare Pages ready")}</span><i /></div></div></aside><section className="content-area"><div className="content-toolbar"><div className="breadcrumbs"><span>{text("配置", "Profile")}</span><b>/</b><strong>{currentSection ? sectionLabel(currentSection.name, language) : text("空配置", "Empty")}</strong></div><div className="toolbar-actions"><span className="source-name">{config.sourceName}</span><button className="toolbar-button" onClick={copyConfig}>⌘ {text("复制", "Copy")}</button><button className="toolbar-button export-button" onClick={exportConfig}>↓ {text("导出配置", "Export config")}</button></div></div><div className="content-scroll">{currentSection ? renderEditor(currentSection) : <div className="empty-state"><h3>{text("没有可编辑的区块", "No editable sections")}</h3></div>}</div><footer className="content-footer"><span>{text("上传、解析与导出均在本机浏览器完成", "Upload, parsing and export happen in this browser")}</span><span><a href="https://manual.nssurge.com/" target="_blank" rel="noreferrer">{text("Surge 手册", "Surge manual")}</a><i />{text("跟随系统外观", "System appearance")}</span></footer></section></div>{notice && <div className="toast"><span>✓</span>{notice}</div>}</main>;
+  return <main className="app-shell"><input ref={uploadRef} type="file" accept=".conf,.txt,text/plain" className="visually-hidden" onChange={handleUpload} /><header className="topbar"><div className="brand"><div className="brand-symbol"><span /></div><div><strong>Surge Studio</strong><small>{text("配置编辑器", "CONFIG EDITOR")}</small></div></div><div className="topbar-actions"><span className="local-status"><span />{text("本地模式", "Local only")}</span><div className="language-switch" role="group" aria-label="Language"><button className={language === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中</button><button className={language === "en" ? "active" : ""} onClick={() => setLanguage("en")}>EN</button></div><button className="top-action" onClick={() => uploadRef.current?.click()}>↥ <span>{text("上传", "Upload")}</span></button><button className="top-action" onClick={loadBase}>＋ <span>{text("基础配置", "Baseline")}</span></button><button className="top-action" onClick={applyMainlandBaseline}>⌁ <span>{text("大陆优化", "CN baseline")}</span></button><button className="top-action top-action-primary" onClick={exportConfig}>↓ <span>{text("导出", "Export")}</span></button></div></header><div className="workspace"><aside className="sidebar"><div className="sidebar-top"><div className="workspace-label">{text("配置区块", "SECTIONS")}</div><button className="new-config" onClick={createSection} aria-label={text("添加区块", "Add section")}>＋</button></div><label className="search-box"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text("搜索配置项", "Search config")} /><kbd>⌘ K</kbd></label><nav className="section-nav" aria-label={text("配置区块", "Config sections")}>{visibleSections.map((section) => { const meta = SECTION_META[section.name]; return <button className={"nav-item " + (activeSection === section.name ? "active" : "")} key={section.name} onClick={() => setActiveSection(section.name)}><Icon>{meta?.icon || "□"}</Icon><span>{sectionLabel(section.name, language)}</span><em>{lineCount(section)}</em></button>; })}</nav><div className="sidebar-bottom"><div className="sidebar-file"><span className="file-icon">▤</span><div><strong>{config.sourceName}</strong><small>{text("当前编辑中", "Editing now")}</small></div></div><button className="sidebar-link" onClick={loadBase}>{text("重置为基础配置", "Reset baseline")}</button><div className="sidebar-build"><span className="cloud-mark">☁</span><span>{text("Cloudflare Pages 就绪", "Cloudflare Pages ready")}</span><i /></div></div></aside><section className="content-area"><div className="content-toolbar"><div className="breadcrumbs"><span>{text("配置", "Profile")}</span><b>/</b><strong>{currentSection ? sectionLabel(currentSection.name, language) : text("空配置", "Empty")}</strong></div><div className="toolbar-actions"><span className="source-name">{config.sourceName}</span><button className="toolbar-button" onClick={copyConfig}>⌘ {text("复制", "Copy")}</button><button className="toolbar-button export-button" onClick={exportConfig}>↓ {text("导出配置", "Export config")}</button></div></div><div className="content-scroll">{currentSection ? renderEditor(currentSection) : <div className="empty-state"><h3>{text("没有可编辑的区块", "No editable sections")}</h3></div>}</div><footer className="content-footer"><span>{text("上传、解析与导出均在本机浏览器完成", "Upload, parsing and export happen in this browser")}</span><span><a href="https://manual.nssurge.com/" target="_blank" rel="noreferrer">{text("Surge 手册", "Surge manual")}</a><i />{text("跟随系统外观", "System appearance")}</span></footer></section></div>{notice && <div className="toast"><span>✓</span>{notice}</div>}</main>;
 }
