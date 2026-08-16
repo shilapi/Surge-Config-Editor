@@ -10,6 +10,8 @@ type ConfigSection = { name: string; lines: ConfigLine[] };
 type ConfigDocument = { sections: ConfigSection[]; sourceName: string };
 type ParamKind = "input" | "textarea" | "toggle" | "select";
 type ParamSpec = { key: string; zh: string; en: string; kind?: ParamKind; options?: string[] };
+type ProxyDraft = { method: string; positional: string[]; extras: string[]; options: Record<string, string[]> };
+type GroupDraft = { method: string; members: string[]; options: Record<string, string[]> };
 
 const DEFAULT_CONFIG = [
   "[General]",
@@ -65,39 +67,45 @@ const GENERAL_SELECT_FIELDS: Record<string, string[]> = {
   "udp-policy-not-supported-behaviour": ["DIRECT", "REJECT", "fallback"]
 };
 
-const PROXY_METHODS = ["direct", "reject", "reject-tin", "http", "https", "socks5", "socks5-tls", "ss", "ssr", "vmess", "trojan", "anytls", "hysteria", "hysteria2", "wireguard", "ssh", "snell", "external"];
+const PROXY_METHODS = ["direct", "reject", "reject-tin", "reject-drop", "http", "https", "h2-connect", "socks5", "socks5-tls", "ss", "ssr", "vmess", "trojan", "tuic", "anytls", "hysteria", "hysteria2", "wireguard", "ssh", "snell", "tailscale", "trust-tunnel", "external"];
 const PROXY_METHOD_SPECS: Record<string, { zh: string; en: string; positional?: ParamSpec[]; options?: ParamSpec[] }> = {
   direct: { zh: "直连", en: "Direct" },
   reject: { zh: "拒绝", en: "Reject" },
   "reject-tin": { zh: "拒绝（Tin）", en: "Reject Tin" },
-  http: { zh: "HTTP", en: "HTTP", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "tls", zh: "TLS", en: "TLS", kind: "toggle" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
-  https: { zh: "HTTPS", en: "HTTPS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
-  socks5: { zh: "SOCKS5", en: "SOCKS5", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "udp-relay", zh: "UDP Relay", en: "UDP relay", kind: "toggle" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
-  "socks5-tls": { zh: "SOCKS5 TLS", en: "SOCKS5 TLS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
-  ss: { zh: "Shadowsocks", en: "Shadowsocks", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "encrypt-method", zh: "加密方式", en: "Encryption method" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "udp-relay", zh: "UDP Relay", en: "UDP relay", kind: "toggle" }] },
-  ssr: { zh: "ShadowsocksR", en: "ShadowsocksR", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "encrypt-method", zh: "加密方式", en: "Encryption method" }, { key: "password", zh: "密码", en: "Password" }, { key: "protocol", zh: "协议", en: "Protocol" }, { key: "protocol-param", zh: "协议参数", en: "Protocol parameter" }, { key: "obfs", zh: "混淆", en: "Obfuscation" }, { key: "obfs-param", zh: "混淆参数", en: "Obfuscation parameter" }] },
-  vmess: { zh: "VMess", en: "VMess", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "UUID / 用户名", en: "UUID / username" }], options: [{ key: "tls", zh: "TLS", en: "TLS", kind: "toggle" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "ws", zh: "WebSocket", en: "WebSocket", kind: "toggle" }, { key: "ws-path", zh: "WS 路径", en: "WS path" }, { key: "ws-headers", zh: "WS Headers", en: "WS headers", kind: "textarea" }] },
-  trojan: { zh: "Trojan", en: "Trojan", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
-  anytls: { zh: "AnyTLS", en: "AnyTLS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
-  hysteria: { zh: "Hysteria", en: "Hysteria", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }, { key: "auth", zh: "认证", en: "Auth" }] },
-  hysteria2: { zh: "Hysteria 2", en: "Hysteria 2", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
-  wireguard: { zh: "WireGuard", en: "WireGuard", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "private-key", zh: "私钥", en: "Private key" }, { key: "peer-public-key", zh: "Peer 公钥", en: "Peer public key" }, { key: "ip-address", zh: "虚拟 IP", en: "Virtual IP" }, { key: "dns", zh: "DNS", en: "DNS" }] },
+  "reject-drop": { zh: "拒绝丢弃", en: "Reject Drop" },
+  http: { zh: "HTTP", en: "HTTP", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "always-use-connect", zh: "始终使用 CONNECT", en: "Always use CONNECT", kind: "toggle" }, { key: "headers", zh: "请求头", en: "Headers", kind: "textarea" }] },
+  https: { zh: "HTTPS", en: "HTTPS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }, { key: "server-cert-fingerprint-sha256", zh: "证书 SHA-256 指纹", en: "Certificate SHA-256 fingerprint" }, { key: "alpn", zh: "ALPN", en: "ALPN" }, { key: "always-use-connect", zh: "始终使用 CONNECT", en: "Always use CONNECT", kind: "toggle" }, { key: "headers", zh: "请求头", en: "Headers", kind: "textarea" }] },
+  "h2-connect": { zh: "HTTP/2 CONNECT", en: "HTTP/2 CONNECT", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }, { key: "headers", zh: "请求头", en: "Headers", kind: "textarea" }, { key: "max-streams", zh: "最大并发流", en: "Max streams" }] },
+  socks5: { zh: "SOCKS5", en: "SOCKS5", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "udp-relay", zh: "UDP Relay", en: "UDP relay", kind: "toggle" }] },
+  "socks5-tls": { zh: "SOCKS5 TLS", en: "SOCKS5 TLS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  ss: { zh: "Shadowsocks", en: "Shadowsocks", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "encrypt-method", zh: "加密方式", en: "Encryption method" }, { key: "password", zh: "密码", en: "Password" }, { key: "udp-relay", zh: "UDP Relay", en: "UDP relay", kind: "toggle" }, { key: "obfs", zh: "混淆", en: "Obfuscation" }, { key: "obfs-host", zh: "混淆主机", en: "Obfuscation host" }, { key: "obfs-uri", zh: "混淆 URI", en: "Obfuscation URI" }, { key: "udp-port", zh: "UDP 端口", en: "UDP port" }] },
+  ssr: { zh: "ShadowsocksR", en: "ShadowsocksR", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "encrypt-method", zh: "加密方式", en: "Encryption method" }, { key: "password", zh: "密码", en: "Password" }, { key: "protocol", zh: "协议", en: "Protocol" }, { key: "protocol-param", zh: "协议参数", en: "Protocol parameter" }, { key: "obfs", zh: "混淆", en: "Obfuscation" }, { key: "obfs-param", zh: "混淆参数", en: "Obfuscation parameter" }] },
+  vmess: { zh: "VMess", en: "VMess", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "UUID / 用户名", en: "UUID / username" }, { key: "tls", zh: "TLS", en: "TLS", kind: "toggle" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "ws", zh: "WebSocket", en: "WebSocket", kind: "toggle" }, { key: "ws-path", zh: "WS 路径", en: "WS path" }, { key: "ws-headers", zh: "WS Headers", en: "WS headers", kind: "textarea" }] },
+  trojan: { zh: "Trojan", en: "Trojan", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  tuic: { zh: "TUIC", en: "TUIC", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "token", zh: "Token", en: "Token" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "alpn", zh: "ALPN", en: "ALPN" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  anytls: { zh: "AnyTLS", en: "AnyTLS", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  hysteria: { zh: "Hysteria", en: "Hysteria", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "password", zh: "密码", en: "Password" }, { key: "auth", zh: "认证", en: "Auth" }, { key: "download-bandwidth", zh: "下行带宽", en: "Download bandwidth" }, { key: "upload-bandwidth", zh: "上行带宽", en: "Upload bandwidth" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  hysteria2: { zh: "Hysteria 2", en: "Hysteria 2", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "password", zh: "密码", en: "Password" }, { key: "obfs", zh: "混淆", en: "Obfuscation" }, { key: "obfs-password", zh: "混淆密码", en: "Obfuscation password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  wireguard: { zh: "WireGuard", en: "WireGuard", options: [{ key: "section", zh: "WireGuard 区块", en: "WireGuard section" }] },
   ssh: { zh: "SSH", en: "SSH", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }], options: [{ key: "private-key", zh: "私钥", en: "Private key", kind: "textarea" }, { key: "host-key", zh: "Host key", en: "Host key" }] },
-  snell: { zh: "Snell", en: "Snell", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }, { key: "psk", zh: "PSK", en: "PSK" }, { key: "version", zh: "版本", en: "Version" }], options: [{ key: "obfs-host", zh: "混淆主机", en: "Obfuscation host" }, { key: "obfs-uri", zh: "混淆 URI", en: "Obfuscation URI" }] },
-  external: { zh: "External", en: "External", positional: [{ key: "executable", zh: "可执行文件", en: "Executable" }, { key: "arguments", zh: "参数", en: "Arguments" }] }
+  snell: { zh: "Snell", en: "Snell", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "psk", zh: "PSK", en: "PSK" }, { key: "version", zh: "版本", en: "Version" }, { key: "reuse", zh: "连接复用", en: "Reuse", kind: "toggle" }, { key: "obfs", zh: "混淆", en: "Obfuscation" }, { key: "obfs-host", zh: "混淆主机", en: "Obfuscation host" }, { key: "obfs-uri", zh: "混淆 URI", en: "Obfuscation URI" }] },
+  tailscale: { zh: "Tailscale", en: "Tailscale", options: [{ key: "section-name", zh: "Tailscale 区块", en: "Tailscale section" }] },
+  "trust-tunnel": { zh: "Trust Tunnel", en: "Trust Tunnel", positional: [{ key: "server", zh: "服务器", en: "Server" }, { key: "port", zh: "端口", en: "Port" }], options: [{ key: "username", zh: "用户名", en: "Username" }, { key: "password", zh: "密码", en: "Password" }, { key: "sni", zh: "SNI", en: "SNI" }, { key: "skip-cert-verify", zh: "跳过证书验证", en: "Skip certificate verification", kind: "toggle" }] },
+  external: { zh: "External", en: "External", options: [{ key: "exec", zh: "可执行文件", en: "Executable", kind: "textarea" }, { key: "args", zh: "启动参数（每行一个）", en: "Arguments (one per line)", kind: "textarea" }, { key: "local-port", zh: "本地端口", en: "Local port" }, { key: "addresses", zh: "排除地址", en: "Excluded addresses", kind: "textarea" }] }
 };
 
-const GROUP_METHODS = ["select", "url-test", "fallback", "load-balance", "ssid", "smart", "external"];
+const GROUP_METHODS = ["select", "url-test", "fallback", "load-balance", "subnet", "ssid", "smart"];
 const GROUP_METHOD_LABELS: Record<string, { zh: string; en: string }> = {
-  select: { zh: "手动选择", en: "Select" }, "url-test": { zh: "URL 测速", en: "URL test" }, fallback: { zh: "故障转移", en: "Fallback" }, "load-balance": { zh: "负载均衡", en: "Load balance" }, ssid: { zh: "SSID 选择", en: "SSID" }, smart: { zh: "智能选择", en: "Smart" }, external: { zh: "外部策略", en: "External" }
+  select: { zh: "手动选择", en: "Select" }, "url-test": { zh: "URL 测速", en: "URL test" }, fallback: { zh: "故障转移", en: "Fallback" }, "load-balance": { zh: "负载均衡", en: "Load balance" }, subnet: { zh: "网络环境", en: "Subnet" }, ssid: { zh: "SSID（兼容）", en: "SSID (legacy)" }, smart: { zh: "智能选择", en: "Smart" }
 };
 const GROUP_OPTION_SPECS: Record<string, ParamSpec[]> = {
-  select: [{ key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "toggle" }],
-  "url-test": [{ key: "url", zh: "测速 URL", en: "Test URL" }, { key: "interval", zh: "测速间隔（秒）", en: "Interval (s)" }, { key: "timeout", zh: "超时（毫秒）", en: "Timeout (ms)" }, { key: "tolerance", zh: "容差（毫秒）", en: "Tolerance (ms)" }, { key: "max-failed-times", zh: "最大失败次数", en: "Max failed times" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }],
-  fallback: [{ key: "url", zh: "检测 URL", en: "Check URL" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }, { key: "timeout", zh: "超时（毫秒）", en: "Timeout (ms)" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }],
-  "load-balance": [{ key: "strategy", zh: "均衡策略", en: "Strategy", kind: "select", options: ["consistent-hashing", "round-robin", "random", "sticky-sessions"] }, { key: "url", zh: "检测 URL", en: "Check URL" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }],
-  ssid: [{ key: "ssid", zh: "SSID", en: "SSID" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }],
-  smart: [{ key: "url", zh: "检测 URL", en: "Check URL" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }],
+  select: [{ key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "select", options: ["0", "1"] }, { key: "include-all-proxies", zh: "包含全部代理", en: "Include all proxies", kind: "select", options: ["0", "1"] }, { key: "include-other-group", zh: "包含其他策略组", en: "Include other groups" }, { key: "policy-path", zh: "外部策略路径", en: "Policy path", kind: "textarea" }, { key: "update-interval", zh: "更新间隔（秒）", en: "Update interval (s)" }, { key: "icon-url", zh: "图标 URL", en: "Icon URL" }],
+  "url-test": [{ key: "url", zh: "测速 URL", en: "Test URL" }, { key: "timeout", zh: "超时（秒）", en: "Timeout (s)" }, { key: "interval", zh: "测速间隔（秒）", en: "Interval (s)" }, { key: "tolerance", zh: "容差（毫秒）", en: "Tolerance (ms)" }, { key: "evaluate-before-use", zh: "首次使用前测速", en: "Evaluate before use", kind: "select", options: ["0", "1"] }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "select", options: ["0", "1"] }],
+  fallback: [{ key: "url", zh: "检测 URL", en: "Check URL" }, { key: "timeout", zh: "超时（秒）", en: "Timeout (s)" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "select", options: ["0", "1"] }],
+  "load-balance": [{ key: "url", zh: "检测 URL", en: "Check URL" }, { key: "timeout", zh: "超时（秒）", en: "Timeout (s)" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }, { key: "persistent", zh: "按主机保持策略", en: "Persistent by host", kind: "select", options: ["0", "1"] }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "select", options: ["0", "1"] }],
+  subnet: [{ key: "default", zh: "默认策略", en: "Default policy" }, { key: "cellular", zh: "蜂窝网络策略", en: "Cellular policy" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "select", options: ["0", "1"] }],
+  ssid: [{ key: "default", zh: "默认策略", en: "Default policy" }, { key: "cellular", zh: "蜂窝网络策略", en: "Cellular policy" }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }],
+  smart: [{ key: "include-other-group", zh: "包含其他策略组", en: "Include other groups" }, { key: "policy-regex-filter", zh: "策略名称正则筛选", en: "Policy regex filter" }, { key: "evaluate-before-use", zh: "首次使用前测速", en: "Evaluate before use", kind: "select", options: ["0", "1"] }, { key: "no-alert", zh: "不弹出提醒", en: "No alert", kind: "select", options: ["0", "1"] }, { key: "hidden", zh: "隐藏策略组", en: "Hidden", kind: "select", options: ["0", "1"] }, { key: "include-all-proxies", zh: "包含全部代理", en: "Include all proxies", kind: "select", options: ["0", "1"] }, { key: "url", zh: "测速 URL", en: "Check URL" }, { key: "interval", zh: "检测间隔（秒）", en: "Interval (s)" }],
   external: [{ key: "external-url", zh: "外部策略 URL", en: "External policy URL" }, { key: "policy-path", zh: "策略文件路径", en: "Policy path" }, { key: "update-interval", zh: "更新间隔（秒）", en: "Update interval (s)" }]
 };
 
@@ -173,38 +181,68 @@ function formatToken(value: string) {
 }
 
 function parseKeyValueTokens(tokens: string[]) {
-  const options: Record<string, string> = {};
+  const options: Record<string, string[]> = {};
   const positional: string[] = [];
   tokens.forEach((token) => {
     const separator = token.indexOf("=");
-    if (separator > 0) options[token.slice(0, separator).trim()] = token.slice(separator + 1).trim();
-    else positional.push(token.trim());
+    if (separator > 0) {
+      const key = token.slice(0, separator).trim();
+      const value = token.slice(separator + 1).trim();
+      options[key] = [...(options[key] || []), value];
+    } else positional.push(token.trim());
   });
   return { options, positional };
 }
 
-function parseProxy(value: string) {
+function parseProxy(value: string): ProxyDraft {
   const tokens = tokenize(value);
   const method = (tokens.shift() || "http").toLowerCase();
   const parsed = parseKeyValueTokens(tokens);
   const specs = PROXY_METHOD_SPECS[method]?.positional || [];
-  return { method, positional: specs.map((_, index) => parsed.positional[index] || ""), extras: parsed.positional.slice(specs.length), options: parsed.options };
+  const options = { ...parsed.options };
+  const positional = specs.map((spec, index) => {
+    const positionalValue = parsed.positional[index];
+    const keyedValue = options[spec.key]?.[0];
+    if (keyedValue !== undefined) delete options[spec.key];
+    return positionalValue ?? keyedValue ?? "";
+  });
+  return { method, positional, extras: parsed.positional.slice(specs.length), options };
 }
 
-function serializeProxy(draft: ReturnType<typeof parseProxy>) {
-  const parts = [draft.method].concat(draft.positional).concat(draft.extras).concat(Object.entries(draft.options).map(([key, value]) => key + "=" + formatToken(value)));
-  return parts.filter((part, index) => index === 0 || part !== "").map((part, index) => index === 0 ? part : formatToken(part)).join(", ");
+function serializeProxy(draft: ProxyDraft) {
+  const positionalTokens = draft.positional.concat(draft.extras).filter((value) => value !== "").map(formatToken);
+  const optionTokens = Object.entries(draft.options).flatMap(([key, values]) => values.map((value) => key + "=" + formatToken(value)));
+  return [draft.method].concat(positionalTokens, optionTokens).join(", ");
 }
 
-function parseGroup(value: string) {
+function parseGroup(value: string): GroupDraft {
   const tokens = tokenize(value);
   const method = (tokens.shift() || "select").toLowerCase();
   const parsed = parseKeyValueTokens(tokens);
   return { method, members: parsed.positional, options: parsed.options };
 }
 
-function serializeGroup(draft: ReturnType<typeof parseGroup>) {
-  return [draft.method].concat(draft.members.filter(Boolean).map(formatToken)).concat(Object.entries(draft.options).map(([key, value]) => key + "=" + formatToken(value))).join(", ");
+function serializeGroup(draft: GroupDraft) {
+  const memberTokens = draft.members.filter(Boolean).map(formatToken);
+  const optionTokens = Object.entries(draft.options).flatMap(([key, values]) => values.map((value) => key + "=" + formatToken(value)));
+  return [draft.method].concat(memberTokens, optionTokens).join(", ");
+}
+
+function optionDisplayValue(options: Record<string, string[]>, spec: ParamSpec, fallback = "") {
+  const values = options[spec.key];
+  if (!values?.length) return fallback;
+  return spec.kind === "textarea" || values.length > 1 ? values.join("\n") : values[0];
+}
+
+function optionSpecsWithExtras(specs: ParamSpec[], options: Record<string, string[]>) {
+  const known = new Set(specs.map((spec) => spec.key));
+  const extras = Object.keys(options).filter((key) => !known.has(key)).map((key) => ({ key, zh: key, en: key, kind: options[key].length > 1 ? "textarea" as ParamKind : "input" as ParamKind }));
+  return specs.concat(extras);
+}
+
+function setOptionValue(options: Record<string, string[]>, spec: ParamSpec, value: string) {
+  const nextValues = spec.kind === "textarea" ? value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean) : value ? [value] : [];
+  return { ...options, [spec.key]: nextValues };
 }
 
 function parseRule(value: string) {
@@ -307,18 +345,20 @@ export default function Home() {
 
   function renderProxyRow(section: ConfigSection, line: ConfigLine, index: number) {
     const draft = parseProxy(line.value || "");
-    const methodSpec = PROXY_METHOD_SPECS[draft.method] || { zh: draft.method, en: draft.method, positional: [] };
+    const methodSpec = PROXY_METHOD_SPECS[draft.method] || { zh: draft.method, en: draft.method, positional: [], options: [] };
     const positional = methodSpec.positional || [];
-    const options = methodSpec.options || [];
-    const setDraft = (next: ReturnType<typeof parseProxy>) => updateLine(section.name, index, { value: serializeProxy(next) });
-    return <div className="structured-row" key={section.name + "-" + index}><div className="structured-name"><input value={line.key || ""} onChange={(event) => updateLine(section.name, index, { key: event.target.value })} aria-label={text("代理节点名称", "Proxy name")} /><small>{text("节点名称", "Node name")}</small></div><div className="structured-body"><div className="method-line"><label>{text("代理方式", "Proxy method")}</label><select value={draft.method} onChange={(event) => setDraft(parseProxy(event.target.value))}>{PROXY_METHODS.map((method) => <option key={method} value={method}>{PROXY_METHOD_SPECS[method] ? localized(PROXY_METHOD_SPECS[method], language) : method}</option>)}</select><code>{draft.method}</code></div><div className="param-grid">{positional.map((spec, position) => renderStructuredParam(spec, draft.positional[position] || "", (next) => { const nextPositional = [...draft.positional]; nextPositional[position] = next; setDraft({ ...draft, positional: nextPositional }); }))}{options.map((spec) => renderStructuredParam(spec, draft.options[spec.key] || (spec.kind === "toggle" ? "false" : ""), (next) => setDraft({ ...draft, options: { ...draft.options, [spec.key]: next } })))}<div className="structured-param structured-extra"><label>{text("高级参数", "Advanced parameters")}<small>{text("保留未识别参数，逗号分隔", "Unrecognized parameters, comma separated")}</small></label><textarea value={draft.extras.join(", ")} onChange={(event) => setDraft({ ...draft, extras: tokenize(event.target.value) })} rows={2} /></div></div></div><button className="row-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除代理节点", "Delete proxy")}>×</button></div>;
+    const options = optionSpecsWithExtras(methodSpec.options || [], draft.options);
+    const methodOptions = PROXY_METHODS.includes(draft.method) ? PROXY_METHODS : PROXY_METHODS.concat(draft.method);
+    const setDraft = (next: ProxyDraft) => updateLine(section.name, index, { value: serializeProxy(next) });
+    return <div className="structured-row" key={section.name + "-" + index}><div className="structured-name"><input value={line.key || ""} onChange={(event) => updateLine(section.name, index, { key: event.target.value })} aria-label={text("代理节点名称", "Proxy name")} /><small>{text("节点名称", "Node name")}</small></div><div className="structured-body"><div className="method-line"><label>{text("代理方式", "Proxy method")}</label><select value={draft.method} onChange={(event) => setDraft(parseProxy(event.target.value))}>{methodOptions.map((method) => <option key={method} value={method}>{PROXY_METHOD_SPECS[method] ? localized(PROXY_METHOD_SPECS[method], language) : method}</option>)}</select><code>{draft.method}</code></div><div className="param-grid">{positional.map((spec, position) => renderStructuredParam(spec, draft.positional[position] || "", (next) => { const nextPositional = [...draft.positional]; nextPositional[position] = next; setDraft({ ...draft, positional: nextPositional }); }))}{options.map((spec) => renderStructuredParam(spec, optionDisplayValue(draft.options, spec, spec.kind === "toggle" ? "false" : ""), (next) => setDraft({ ...draft, options: setOptionValue(draft.options, spec, next) })))}<div className="structured-param structured-extra"><label>{text("高级位置参数", "Advanced positional parameters")}<small>{text("保留未识别的无键参数，逗号分隔", "Unrecognized positional parameters, comma separated")}</small></label><textarea value={draft.extras.join(", ")} onChange={(event) => setDraft({ ...draft, extras: tokenize(event.target.value) })} rows={2} /></div></div></div><button className="row-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除代理节点", "Delete proxy")}>×</button></div>;
   }
 
   function renderGroupRow(section: ConfigSection, line: ConfigLine, index: number) {
     const draft = parseGroup(line.value || "");
-    const specs = GROUP_OPTION_SPECS[draft.method] || [];
-    const setDraft = (next: ReturnType<typeof parseGroup>) => updateLine(section.name, index, { value: serializeGroup(next) });
-    return <div className="structured-row" key={section.name + "-" + index}><div className="structured-name"><input value={line.key || ""} onChange={(event) => updateLine(section.name, index, { key: event.target.value })} aria-label={text("策略组名称", "Proxy group name")} /><small>{text("策略组名称", "Group name")}</small></div><div className="structured-body"><div className="method-line"><label>{text("筛选方式", "Group method")}</label><select value={draft.method} onChange={(event) => setDraft({ ...parseGroup(event.target.value), members: draft.members })}>{GROUP_METHODS.map((method) => <option key={method} value={method}>{localized(GROUP_METHOD_LABELS[method], language)}</option>)}</select><code>{draft.method}</code></div><div className="param-grid"><div className="structured-param structured-members"><label>{text("成员节点 / 策略组", "Members / groups")}<small>proxies</small></label><textarea value={draft.members.join(", ")} onChange={(event) => setDraft({ ...draft, members: tokenize(event.target.value) })} rows={2} /></div>{specs.map((spec) => renderStructuredParam(spec, draft.options[spec.key] || (spec.kind === "toggle" ? "false" : spec.options?.[0] || ""), (next) => setDraft({ ...draft, options: { ...draft.options, [spec.key]: next } })))}</div></div><button className="row-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除策略组", "Delete proxy group")}>×</button></div>;
+    const specs = optionSpecsWithExtras(GROUP_OPTION_SPECS[draft.method] || [], draft.options);
+    const methodOptions = GROUP_METHODS.includes(draft.method) ? GROUP_METHODS : GROUP_METHODS.concat(draft.method);
+    const setDraft = (next: GroupDraft) => updateLine(section.name, index, { value: serializeGroup(next) });
+    return <div className="structured-row" key={section.name + "-" + index}><div className="structured-name"><input value={line.key || ""} onChange={(event) => updateLine(section.name, index, { key: event.target.value })} aria-label={text("策略组名称", "Proxy group name")} /><small>{text("策略组名称", "Group name")}</small></div><div className="structured-body"><div className="method-line"><label>{text("筛选方式", "Group method")}</label><select value={draft.method} onChange={(event) => setDraft({ ...parseGroup(event.target.value), members: draft.members })}>{methodOptions.map((method) => <option key={method} value={method}>{GROUP_METHOD_LABELS[method] ? localized(GROUP_METHOD_LABELS[method], language) : method}</option>)}</select><code>{draft.method}</code></div><div className="param-grid"><div className="structured-param structured-members"><label>{text("成员节点 / 策略组", "Members / groups")}<small>proxies</small></label><textarea value={draft.members.join(", ")} onChange={(event) => setDraft({ ...draft, members: tokenize(event.target.value) })} rows={2} /></div>{specs.map((spec) => renderStructuredParam(spec, optionDisplayValue(draft.options, spec, spec.kind === "toggle" ? "false" : spec.options?.[0] || ""), (next) => setDraft({ ...draft, options: setOptionValue(draft.options, spec, next) })))}</div></div><button className="row-delete" onClick={() => deleteLine(section.name, index)} aria-label={text("删除策略组", "Delete proxy group")}>×</button></div>;
   }
 
   function renderRuleRow(section: ConfigSection, line: ConfigLine, index: number) {
