@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseConfig, serializeConfig, stripInlineComment } from "../app/config.ts";
 import { createWorkspaceState, parseWorkspaceState } from "../app/workspace.ts";
+import { normalizeConfigReferences, validateConfigOutput } from "../app/validation.ts";
 
 test("removes full-line and inline comments without damaging URLs", () => {
   const input = [
@@ -33,4 +34,24 @@ test("keeps multiple configurations and restores a valid active selection", () =
   assert.equal(restored?.activeFileId, "second");
   assert.equal(restored?.files[1].config.sourceName, "second.conf");
   assert.equal(parseWorkspaceState("not-json"), null);
+});
+
+test("clears removed policy references and reports incomplete rules", () => {
+  const config = parseConfig([
+    "[Proxy]",
+    "Retired = direct",
+    "[Proxy Group]",
+    "Main = select, Retired",
+    "[Rule]",
+    "DOMAIN-SUFFIX,example.com,Retired",
+    "RULE-SET,https://ruleset.skk.moe/List/non_ip/ai.conf,",
+  ].join("\n"));
+  const withoutProxy = { ...config, sections: config.sections.map((section) => section.name === "Proxy" ? { ...section, lines: [] } : section) };
+  const normalized = normalizeConfigReferences(withoutProxy);
+  const output = serializeConfig(normalized);
+  const issues = validateConfigOutput(normalized);
+
+  assert.doesNotMatch(output, /Retired/);
+  assert.match(output, /RULE-SET,https:\/\/ruleset\.skk\.moe\/List\/non_ip\/ai\.conf,/);
+  assert.equal(issues.some((issue) => issue.section === "Rule" && issue.en.includes("no selected policy")), true);
 });
